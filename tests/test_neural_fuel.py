@@ -184,6 +184,8 @@ def test_cruise_mass_objective_and_report_use_same_model(fuel):
 class SyntheticPhysics:
     """Known high-speed curvature to test correction derivatives independently."""
 
+    ac: str
+
     def __init__(self, wave=True):
         self.wave = wave
 
@@ -300,14 +302,17 @@ def test_physics_correction_invalid_configuration(fuel, kwargs):
 
 @pytest.mark.parametrize("method", ["speed_increment", "wave_increment"])
 def test_corrected_cruise_accounting(fuel, method):
-    options = (
-        {"reference_mach": 0.72}
-        if method == "speed_increment"
-        else {"wave_free_model": SyntheticPhysics(False)}
-    )
-    corrected = top.PhysicsCorrectedFuelFlow(
-        fuel, SyntheticPhysics(), method=method, **options
-    )
+    if method == "speed_increment":
+        corrected = top.PhysicsCorrectedFuelFlow(
+            fuel, SyntheticPhysics(), method=method, reference_mach=0.72
+        )
+    else:
+        corrected = top.PhysicsCorrectedFuelFlow(
+            fuel,
+            SyntheticPhysics(),
+            method=method,
+            wave_free_model=SyntheticPhysics(False),
+        )
     test_cruise_mass_objective_and_report_use_same_model(corrected)
     test_reject_aircraft_mismatch_and_wind(corrected)
 

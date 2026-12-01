@@ -365,6 +365,7 @@ class TestMultiStartWithInterpolant:
             n_starts=2,
             seed=0,
         )
+        assert trajectory is not None
         assert "grid_cost" in trajectory.columns
         for c in candidates:
             assert c["success"], c["return_status"]

@@ -208,7 +208,7 @@ class SparseAscent:
             )
 
             validation = resolve_validation(kwargs.get("physical_validation", True))
-            report = dict(
+            report: dict[str, Any] = dict(
                 enabled=validation.enabled,
                 method="legacy_final_audit",
                 success=None,
@@ -231,7 +231,8 @@ class SparseAscent:
             return frame
         finally:
             if optimizer.step_climb_diagnostics is None:
-                optimizer.step_climb_diagnostics = {"success": False}
+                diagnostics: dict[str, Any] = {"success": False}
+                optimizer.step_climb_diagnostics = diagnostics
             optimizer.step_climb_diagnostics["search_seconds"] = (
                 perf_counter() - started
             )
@@ -541,7 +542,9 @@ def level_runs(mode: np.ndarray) -> list[tuple[int, int]]:
     """Half-open interval ranges occupied entirely by level controls."""
     level = ~(mode[:-1] | mode[1:])
     edges = np.diff(np.r_[False, level, False].astype(int))
-    return list(zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)))
+    return list(
+        zip(np.flatnonzero(edges == 1).tolist(), np.flatnonzero(edges == -1).tolist())
+    )
 
 
 @dataclass(slots=True)

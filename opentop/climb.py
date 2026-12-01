@@ -173,7 +173,7 @@ class Climb(Base):
         physical_validation: bool | PhysicalValidationOptions = True,
         return_failed: bool = False,
         result_object: bool = False,
-    ) -> pd.DataFrame | TrajectoryResult:
+    ) -> pd.DataFrame | TrajectoryResult | None:
         """Compute the optimal climb trajectory.
 
         Args:
@@ -220,16 +220,19 @@ class Climb(Base):
                 print("Finding the preliminary optimal cruise parameters...")
             # This preliminary solve only supplies a phase target/initialization.
             # The final requested phase receives the configured dense validation.
-            df_cruise = self.cruise.trajectory(objective, physical_validation=False)
-            self.preliminary_solver_calls = self.cruise.physical_validation_diagnostics[
-                "solves"
-            ]
+            preliminary = self.cruise.trajectory(objective, physical_validation=False)
+            diagnostics = self.cruise.physical_validation_diagnostics
+            assert diagnostics is not None
+            self.preliminary_solver_calls = diagnostics["solves"]
+        else:
+            preliminary = df_cruise
+        if not isinstance(preliminary, pd.DataFrame):
+            raise RuntimeError("preliminary cruise optimization failed")
+        df_cruise = preliminary
 
         if self.debug:
             print("Calculating optimal climbing trajectory...")
 
-        if not isinstance(df_cruise, pd.DataFrame):
-            raise RuntimeError("preliminary cruise optimization failed")
         _kwargs = {
             "initial_guess": initial_guess,
             "physical_validation": physical_validation,

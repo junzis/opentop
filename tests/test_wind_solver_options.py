@@ -1,5 +1,7 @@
 """Automatic expansion stays within the measured compatible wind/fuel scope."""
 
+from collections.abc import Callable
+
 import casadi as ca
 import pytest
 
@@ -27,7 +29,7 @@ def optimizer(*, wind=True, expand=None):
     return opt
 
 
-def build(opt, objective="fuel", **kwargs):
+def build(opt, objective: str | Callable = "fuel", **kwargs):
     opt._build_opti(objective, ts_final_guess=3600, **kwargs)
     return opt._effective_solver_options()
 
@@ -88,6 +90,7 @@ def test_unproven_wind_subclasses_and_models_are_excluded(monkeypatch):
         pass
 
     opt = optimizer()
+    assert isinstance(opt.wind, PolyWind)
     opt.wind.__class__ = OtherWind
     assert "expand" not in build(opt)
     opt = optimizer()

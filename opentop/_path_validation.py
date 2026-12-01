@@ -177,7 +177,7 @@ class PhysicalAudit:
         rows = configured_rows(
             tr.optimizer, state, control, context, tr.physical_contract
         )
-        self.rows = [
+        self.rows: list[dict[str, Any]] = [
             dict(
                 name=r.name,
                 native_unit=r.raw_unit,
@@ -347,7 +347,7 @@ class PhysicalAudit:
 def solve_validated(optimizer, run, options):
     """Run one solve and only the repairs needed for its configured contract."""
     tr = optimizer._last_transcription
-    report = dict(
+    report: dict[str, Any] = dict(
         enabled=options.enabled,
         scope=tr.physical_contract,
         max_repairs=options.max_repairs,
@@ -429,4 +429,6 @@ def solve_validated(optimizer, run, options):
         optimizer._last_solution = RejectedPhysicalSolution(
             optimizer._last_solution, "Physical_Validation_" + reason
         )
+    # Even with zero repairs, the initial solve produces a trajectory frame.
+    assert frame is not None
     return frame

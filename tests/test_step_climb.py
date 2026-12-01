@@ -138,6 +138,7 @@ def test_long_cruise_discovers_sustained_climbs_between_level_dwells():
     frame = cast(pd.DataFrame, optimizer.trajectory(step_climb=True))
     assert optimizer.success, optimizer.stats
     diagnostics = optimizer.step_climb_diagnostics
+    assert diagnostics is not None
     assert diagnostics["climb_seconds"] > 0
     assert len(diagnostics["level_durations_s"]) >= 2
     assert min(diagnostics["level_durations_s"]) >= 300 - 0.01
@@ -185,6 +186,7 @@ def test_rejected_path_audit_propagates_to_public_result(monkeypatch):
     assert result.objective == pytest.approx(
         result.df.mass.iloc[0] - result.df.mass.iloc[-1], rel=1e-7
     )
+    assert optimizer.step_climb_diagnostics is not None
     assert optimizer.step_climb_diagnostics["success"] is False
 
 
@@ -236,6 +238,8 @@ def test_candidate_selection_restores_winner_and_reports_rejected_audit(
     audited_softness = []
 
     class ToyOptimizer:
+        step_climb_diagnostics: dict
+        step_climb_penalty: float
         MAX_VERTICAL_ACCELERATION = 5 * fpm
 
         def __init__(self):

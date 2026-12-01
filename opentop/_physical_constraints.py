@@ -18,7 +18,7 @@ class ConstraintRow:
     native_buffer_scale: Any
     audit_residual: Any
     audit_atol: float = 1e-7
-    buffer: float = 0.0
+    buffer: float | ca.MX = 0.0
 
     def constrain(self, opti):
         # Preserve the exact unbuffered native inequality and its units.

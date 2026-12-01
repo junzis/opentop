@@ -66,7 +66,7 @@ def allocate_levels(levels, remaining, minimum_dt, maximum_dt, dwell):
 
 def select_capacity(
     first, last, duration, minimum_ramp_s=100.0, *, options, dt_min, dt_max
-):
+) -> tuple[int, dict[str, Any]]:
     mesh = min(options.max_steps, 3, max(0, (last - first - 1) // 4))
     if dt_min > options.max_transition_duration_s:
         mesh = 0
@@ -200,7 +200,12 @@ class ContinuousStepClimb:
         for k in range(first, last + 1):
             if not fixed_altitude:
                 opti.subject_to(
-                    tr.U[k][1] == (amplitudes[active[k]] * fpm if k in active else 0)
+                    tr.U[k][1]
+                    == (
+                        amplitudes[active[k]] * fpm
+                        if amplitudes is not None and k in active
+                        else 0
+                    )
                 )
         if count:
             for block in levels:

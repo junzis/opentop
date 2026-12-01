@@ -24,7 +24,7 @@ from ._path_validation import resolve_validation, solve_validated
 from ._performance import build_numeric_fuelflow, build_performance_models
 from ._physical_constraints import clean_rows, fuel_row
 from ._transcription import AircraftTranscription
-from ._types import LatLon
+from ._types import LatLon, Symbolic
 
 if TYPE_CHECKING:
     from ._options import TrajectoryResult
@@ -1213,8 +1213,13 @@ class Base:
         }
 
     def obj_fuel(
-        self, x: ca.MX, u: ca.MX, dt: ca.MX, symbolic: bool = True, **kwargs: Any
-    ) -> ca.MX:
+        self,
+        x: Symbolic,
+        u: Symbolic,
+        dt: Symbolic,
+        symbolic: bool = True,
+        **kwargs: Any,
+    ) -> Any:
         """Fuel burn objective: fuelflow * dt. Delegates to _objectives."""
         ctx = self._objective_ctx()
         ctx.update(kwargs)

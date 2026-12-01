@@ -41,6 +41,7 @@ def test_step_climb_bada4_keeps_sampled_fuel_domain():
     assert optimizer.success, optimizer.stats
     assert frame.fuel_cost.sum() > 0
     assert frame.altitude.max() <= 35_000 + 1
+    assert optimizer.step_climb_diagnostics is not None
     assert optimizer.step_climb_diagnostics["path_audit"]["success"]
     assert optimizer.step_climb_diagnostics["climb_seconds"] == 0
 

@@ -114,7 +114,7 @@ def test_state_initialization_matches_mesh_and_preserves_supplied_times(supplied
     problem = ca.Opti()
     # The shared transcription also reads optional control columns from the
     # supplied trajectory. Use a DataFrame rather than an opaque sentinel.
-    initial = pd.DataFrame(original, columns=["x", "y", "h", "mass", "ts"])
+    initial = pd.DataFrame(original, columns=pd.Index(["x", "y", "h", "mass", "ts"]))
     tr = opt._add_transcription(
         problem, "fuel", 5.0, initial_guess=initial if supplied_guess else None
     )
