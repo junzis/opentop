@@ -1,8 +1,4 @@
-"""Experimental Acropole fuel flow through CasADi's symbolic ONNX importer.
-
-Model weights and aircraft parameters remain external, user-supplied artifacts.
-The adapter follows DGAC/Acropole's 12-feature preprocessing contract.
-"""
+"""Symbolic fuel-flow adapters for still-air trajectory optimization."""
 
 from __future__ import annotations
 
@@ -143,6 +139,67 @@ def _import_acropole(path: Path, activation_smoothing: float = 0.0) -> Any:
     if network.size_in(0) != (1, 12) or network.numel_out(0) != 1:
         raise ValueError("Unexpected imported Acropole input/output dimensions.")
     return network
+
+
+class NeuralFuelFlow:
+    """A NeuralFuel model evaluated symbolically in still air.
+
+    Select the training source with tier and, where available, the NeuralFuel
+    engine family with engine. The optimizer treats airspeed as quasi-steady.
+    """
+
+    def __init__(
+        self,
+        actype: str,
+        *,
+        tier: Literal["recorder", "osint", "acropole"],
+        engine: str | None = None,
+    ) -> None:
+        try:
+            from neuralfuel import atmos
+            from neuralfuel.inference import casadi_function
+            from neuralfuel.model import find
+        except ModuleNotFoundError as exc:
+            if exc.name != "neuralfuel":
+                raise
+            raise ImportError(
+                "Install neuralfuel and opentop[neural] on Python 3.12 or newer."
+            ) from exc
+        if not hasattr(ca, "GraphBuilder"):
+            raise ImportError(
+                "NeuralFuelFlow requires CasADi >=3.8.1 (opentop[neural])."
+            )
+
+        self.actype = actype.upper()
+        info = find(self.actype, tier=tier, engine=engine)
+        self.model_path = Path(info["path"]).with_suffix(".onnx")
+        network = casadi_function(self.model_path)
+        mass, tas, alt, vs, dT = inputs = [
+            ca.MX.sym(name) for name in ("mass", "tas", "alt", "vs", "dT")
+        ]
+        h = alt * atmos.FT
+        isa = ca.fmax(atmos.T0 - atmos.LAPSE * h, atmos.T_TROP)
+        sat = isa + dT
+        # Pressure altitude sets pressure even on a non-standard day.
+        ln_delta = atmos.EXP_P * ca.log(isa / atmos.T0) - (
+            atmos.G0 * ca.fmax(h - atmos.H_TROP, 0) / (atmos.R_GAS * atmos.T_TROP)
+        )
+        speed = tas * atmos.KT
+        mach = speed / ca.sqrt(atmos.GAMMA * atmos.R_GAS * sat)
+        sin_gamma = vs * atmos.FT / (60 * speed)
+        features = ca.horzcat(
+            mach, ln_delta, ca.log(mass), sin_gamma, 0, ca.log(sat / atmos.T0)
+        )
+        flow = ca.exp(network(features)) / 3600
+        self.function = ca.Function("neuralfuel_enroute", inputs, [flow])
+
+    def enroute(
+        self, mass: Any, tas: Any, alt: Any, vs: Any = 0, *, dT: Any = 0
+    ) -> Any:
+        """Total kg/s for mass (kg), TAS (kt), pressure altitude (ft),
+        vertical speed (ft/min) and ISA temperature offset (K).
+        """
+        return _evaluate(self.function, mass, tas, alt, vs, dT)
 
 
 class AcropoleFuelFlow:
@@ -385,3 +442,6 @@ class PhysicsCorrectedFuelFlow:
     ) -> Any:
         """Total aircraft kg/s, from the same graph in dynamics and reporting."""
         return _evaluate(self.function, mass, tas, alt, vs, dT)
+
+
+FuelFlowOverride = AcropoleFuelFlow | NeuralFuelFlow | PhysicsCorrectedFuelFlow

@@ -17,6 +17,22 @@ aircraft data; selecting BADA does not replace every aircraft parameter.
 input, and trajectory reporting. It is accepted by `CompleteFlight`, `Cruise`,
 `Climb`, and `Descent`. Climb/descent forward it to their preliminary cruise solve.
 
+With NeuralFuel v0.1 installed alongside `opentop[neural]` on Python 3.12+,
+select the aircraft, tier and optional NeuralFuel engine family directly:
+
+```python
+fuel = top.NeuralFuelFlow("A320", tier="recorder", engine="cfm56_5b")
+optimizer = top.Cruise("A320", "EHAM", "EDDF", fuel_model=fuel)
+```
+
+The `recorder`, `osint` (ACARS) and `acropole` (distilled) tiers use the ONNX
+weights shipped by NeuralFuel. The adapter uses pressure altitude, static
+temperature including the optimizer's ISA offset, and the ratio of vertical to
+true airspeed. Along-path acceleration is set to zero. Set trajectory bounds
+for the selected model's coverage. ACARS descent is experimental.
+
+For the original DGAC Acropole model, supply the files explicitly:
+
 ```python
 fuel = top.AcropoleFuelFlow(
     "A320",

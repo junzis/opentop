@@ -19,7 +19,7 @@ from .cruise import Cruise
 
 if TYPE_CHECKING:
     from ._options import TrajectoryResult
-    from .neural import AcropoleFuelFlow, PhysicsCorrectedFuelFlow
+    from .neural import FuelFlowOverride
 
 
 class Descent(Base):
@@ -37,7 +37,7 @@ class Descent(Base):
         performance_model: str = "openap",
         bada_path: str | None = None,
         *,
-        fuel_model: AcropoleFuelFlow | PhysicsCorrectedFuelFlow | None = None,
+        fuel_model: FuelFlowOverride | None = None,
     ) -> None:
         super().__init__(
             actype,

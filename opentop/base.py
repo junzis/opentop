@@ -28,7 +28,7 @@ from ._types import LatLon
 
 if TYPE_CHECKING:
     from ._options import TrajectoryResult
-    from .neural import AcropoleFuelFlow, PhysicsCorrectedFuelFlow
+    from .neural import FuelFlowOverride
 
 
 class Base:
@@ -72,7 +72,7 @@ class Base:
         performance_model: str = "openap",
         bada_path: str | None = None,
         payload: float | None = None,
-        fuel_model: AcropoleFuelFlow | PhysicsCorrectedFuelFlow | None = None,
+        fuel_model: FuelFlowOverride | None = None,
     ) -> None:
         """OpenAP trajectory optimizer.
 

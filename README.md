@@ -574,14 +574,34 @@ See the [changelog](https://github.com/junzis/opentop/releases) for details.
 
 MIT License. See [LICENSE](LICENSE) for details.
 
-### Optional neural fuel model
+## Optional neural fuel models
 
 The Python optimizers `Cruise`, `CompleteFlight`, `Climb`, and `Descent` accept
 `fuel_model=` alongside `performance_model=`. The performance model supplies
 forces and default fuel flow; a fuel override replaces only fuel flow throughout
 the optimization and reporting. Omitting it preserves the default behavior.
 
-Install `opentop[neural]` and supply your Acropole model/parameter files:
+To use NeuralFuel v0.1 with this checkout, install the `neural` extra and
+NeuralFuel on Python 3.12 or newer (`pip install '.[neural]' 'neuralfuel==0.1'`).
+NeuralFuel supplies the model weights.
+
+```python
+import opentop as top
+
+fuel = top.NeuralFuelFlow("A320", tier="recorder", engine="cfm56_5b")
+cruise = top.Cruise("A320", "EHAM", "EDDF", fuel_model=fuel)
+cruise.fix_cruise_altitude()
+cruise.fix_mach_number()
+result = cruise.trajectory(objective="fuel", result_object=True)
+```
+
+Other tiers are `osint` (ACARS) and `acropole` (distilled). Choose a tier and
+engine family available for the aircraft. OpenTOP uses the vertical rate and
+assumes zero along-path acceleration. The optimizer does not enforce the fuel
+model's training envelope. Check the model card when choosing trajectory bounds.
+
+To use the original Acropole network, install `opentop[neural]` and supply the
+Acropole model and aircraft parameter files:
 
 ```python
 fuel = top.AcropoleFuelFlow(

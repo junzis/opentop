@@ -27,7 +27,7 @@ from .base import Base
 
 if TYPE_CHECKING:
     from ._options import TrajectoryResult
-    from .neural import AcropoleFuelFlow, PhysicsCorrectedFuelFlow
+    from .neural import FuelFlowOverride
 
 
 class Cruise(Base):
@@ -48,7 +48,7 @@ class Cruise(Base):
         h_min: float | None = None,
         h_max: float | None = None,
         payload: float | None = None,
-        fuel_model: AcropoleFuelFlow | PhysicsCorrectedFuelFlow | None = None,
+        fuel_model: FuelFlowOverride | None = None,
         mach_value: float | None = None,
     ) -> None:
         super().__init__(

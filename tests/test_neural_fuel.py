@@ -1,4 +1,4 @@
-"""Offline tests using an original tiny network, not Acropole's model weights."""
+"""Offline tests for the original Acropole adapter and optional NeuralFuel models."""
 
 import csv
 
@@ -525,3 +525,63 @@ def test_imported_sigmoid_values_and_derivatives_at_saturation(tmp_path):
         np.testing.assert_allclose(
             actual, [expected, gradient, hessian], rtol=1e-7, atol=1e-15
         )
+
+
+@pytest.mark.parametrize("tier", ["recorder", "osint", "acropole"])
+def test_neuralfuel_matches_released_model(tier):
+    pytest.importorskip("neuralfuel")
+    from neuralfuel import atmos
+    from neuralfuel.inference import fuel_flow
+    from neuralfuel.model import load
+
+    engine = "cfm56_5b" if tier == "recorder" else None
+    adapter = top.NeuralFuelFlow("a320", tier=tier, engine=engine)
+    model = load("a320", tier=tier, engine=engine)
+
+    def reference(mass, tas, alt, vs, dt):
+        sat = atmos.isa_temperature(alt) + dt
+        mach = atmos.mach_from_tas(tas, sat)
+        gamma_sin = vs * atmos.FT / (60 * tas * atmos.KT)
+        return fuel_flow(model, mach, alt, mass, sat, sin_gamma=gamma_sin) / 3600
+
+    alt = np.array([27000.0, 34000.0, 38000.0])
+    vs = np.array([1200.0, 0.0, -900.0])
+    expected = reference(62000, 440, alt, vs, 8)
+    np.testing.assert_allclose(
+        adapter.enroute(62000, 440, alt, vs, dT=8), expected, rtol=2e-5
+    )
+    v = ca.MX.sym("tas")
+    flow = adapter.enroute(62000, v, 34000, 0, dT=8)
+    derivative = ca.Function("dv", [v], [ca.jacobian(flow, v)])
+    # Central difference in knots, wide enough for float32 model evaluation.
+    expected_slope = (
+        reference(62000, 440.25, 34000, 0, 8) - reference(62000, 439.75, 34000, 0, 8)
+    ) / 0.5
+    assert float(derivative(440)) == pytest.approx(float(expected_slope), abs=5e-6)
+
+
+def test_neuralfuel_cruise_accounting():
+    pytest.importorskip("neuralfuel")
+    fuel = top.NeuralFuelFlow("A320", tier="recorder", engine="cfm56_5b")
+    opt = top.Cruise(
+        "A320",
+        "EHAM",
+        "EDDF",
+        m0=62000,
+        dT=8,
+        fuel_model=fuel,
+        h_min=31000 * ft,
+        h_max=35000 * ft,
+    )
+    opt.setup(nodes=6, max_iter=500)
+    opt.fix_cruise_altitude()
+    opt.fix_mach_number()
+    result = opt.trajectory(objective="fuel", result_object=True)
+    assert result.success, result.status
+    df = result.df
+    assert result.objective == pytest.approx(
+        df.mass.iloc[0] - df.mass.iloc[-1], abs=1e-4
+    )
+    np.testing.assert_allclose(
+        df.fuelflow, fuel.enroute(df.mass, df.tas, df.altitude, df.vertical_rate, dT=8)
+    )

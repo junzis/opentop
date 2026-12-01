@@ -15,7 +15,7 @@ from .fleet import (
     SeparationConfig,
 )
 from .full import CompleteFlight
-from .neural import AcropoleFuelFlow, PhysicsCorrectedFuelFlow
+from .neural import AcropoleFuelFlow, NeuralFuelFlow, PhysicsCorrectedFuelFlow
 from .routes import (
     OptimizedRouteOption,
     RouteChoiceResult,
@@ -37,6 +37,7 @@ __all__ = [
     "FlightSpec",
     "MultiAircraft",
     "MultiAircraftResult",
+    "NeuralFuelFlow",
     "OptimizedRouteOption",
     "PairSeparationReport",
     "PhysicalValidationOptions",
