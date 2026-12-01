@@ -1,8 +1,6 @@
 # OpenTOP documentation
 
-Reviewed against the `feature/neural-fuel` working tree on 2026-09-25, including
-its merged OpenTOP 2.7.0 changes and the pending neural-fuel API fixes. Features
-on this branch are not necessarily available in the latest published package.
+This documentation covers OpenTOP 2.8.
 
 ## Current API and architecture
 

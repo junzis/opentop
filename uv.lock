@@ -2974,7 +2974,7 @@ wheels = [
 
 [[package]]
 name = "opentop"
-version = "2.7.0"
+version = "2.8"
 source = { editable = "." }
 dependencies = [
     { name = "cartopy" },
