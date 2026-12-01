@@ -91,7 +91,7 @@ def fake_controller(monkeypatch, outcomes, *, solver_success=True, finite=True):
                 success=outcomes[min(len(calls) - 1, len(outcomes) - 1)], finite=finite
             ), None
 
-        def select_points(self, data):
+        def select_points(self, data, force_buffer):
             return {("interval", 0, len(calls) / 4): (0, len(calls) / 4)}
 
         def constrain(self, k, tau, buffer):
@@ -123,7 +123,9 @@ def test_first_pass_acceptance_uses_a_single_solve(monkeypatch):
 def test_repeated_repair_points_stop_without_another_solve(monkeypatch):
     optimizer, run, calls, cuts = fake_controller(monkeypatch, [False])
     monkeypatch.setattr(
-        pv.PhysicalAudit, "select_points", lambda self, data: {("node", 1): (0, 1.0)}
+        pv.PhysicalAudit,
+        "select_points",
+        lambda self, data, force_buffer: {("node", 1): (0, 1.0)},
     )
     pv.solve_validated(optimizer, run, top.PhysicalValidationOptions())
     assert len(calls) == 2 and cuts == [(0, 1.0)]
@@ -228,21 +230,45 @@ def test_repeated_interval_gets_full_audit_grid_with_all_rows():
     validator.tr = SimpleNamespace(interval_dts=[100, 100], collocation_roots=())
     validator.density = 161
     validator.interval_dependent = False
-    validator.rows = [{"tolerance": 1e-7}] * 4
+    validator.rows = [{"tolerance": 1e-7, "audit_unit": "1"}] * 4
     validator._previous_violating_intervals = set()
     data = {
         "tau": np.tile(np.linspace(0, 1, 161), 2),
         "margins": np.ones((4, 322)),
     }
     data["margins"][3, 35] = -1
-    first = validator.select_points(data)
+    first = validator.select_points(data, 1e-4)
     assert len(first) < 30
     data["margins"][3, 35] = 1
     data["margins"][3, 42] = -1
-    second = validator.select_points(data)
+    second = validator.select_points(data, 1e-4)
     assert validator.last_recurrent_intervals == [0]
     assert all(pv.point_key(0, float(t)) in second for t in np.linspace(0, 1, 161))
     assert len(second) < 180
+
+
+def test_repair_includes_distant_near_binding_force_but_preserves_fuel_units():
+    validator = object.__new__(pv.PhysicalAudit)
+    validator.tr = SimpleNamespace(interval_dts=[100] * 6, collocation_roots=())
+    validator.density = 161
+    validator.interval_dependent = False
+    validator.rows = [
+        {"tolerance": 1e-7, "audit_unit": "1"},
+        {"tolerance": 1e-7, "audit_unit": "kg/s"},
+    ]
+    validator._previous_violating_intervals = set()
+    margins = np.ones((2, 6, 161))
+    margins[0, 0, 40] = -1e-3
+    margins[0, 3, 80] = 2e-5
+    margins[1, 5, 80] = 2e-5
+    data = {
+        "tau": np.tile(np.linspace(0, 1, 161), 6),
+        "margins": margins.reshape(2, -1),
+    }
+    points = validator.select_points(data, 3e-5)
+    assert pv.point_key(3, 0.5) in points
+    assert pv.point_key(5, 0.5) not in points
+    assert validator._previous_violating_intervals == {0}
 
 
 @pytest.mark.parametrize("aircraft", ["A320", "B789"])

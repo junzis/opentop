@@ -267,14 +267,19 @@ class PhysicalAudit:
             audit_seconds=perf_counter() - started,
         ), data
 
-    def select_points(self, data):
+    def select_points(self, data, force_buffer):
         values = data["margins"]
         points = {}
         violating = set()
+        near_active = set()
         n = self.density
         for k in range(len(self.tr.interval_dts)):
             local = values[:, k * n : (k + 1) * n]
             for j, row in enumerate(self.rows):
+                # A repair can shift a binding thrust limit to another interval.
+                # Buffer the sparse mesh there before spending the next solve.
+                if row["audit_unit"] == "1" and np.any(local[j] <= force_buffer):
+                    near_active.add(k)
                 bad = local[j] < -row["tolerance"]
                 edges = np.diff(np.r_[False, bad, False].astype(int))
                 for start, stop in zip(
@@ -318,7 +323,7 @@ class PhysicalAudit:
         for root in self.tr.collocation_roots:
             if not any(abs(root - tau) < 1e-12 for tau in fractions):
                 fractions.append(root)
-        for k in sorted(violating | neighbors):
+        for k in sorted(violating | neighbors | near_active):
             for tau in sorted(fractions):
                 points.setdefault(
                     point_key(k, tau, interval_dependent=self.interval_dependent),
@@ -394,7 +399,7 @@ def solve_validated(optimizer, run, options):
             break
         if attempt == options.max_repairs:
             break
-        candidates = validator.select_points(data)
+        candidates = validator.select_points(data, options.force_buffer)
         fresh = [(key, point) for key, point in candidates.items() if key not in added]
         if not fresh:
             reason = "no_new_repair_points"
