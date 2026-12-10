@@ -1,6 +1,6 @@
 # OpenTOP documentation
 
-This documentation covers OpenTOP 2.8.
+This documentation covers OpenTOP 2.9.
 
 ## Current API and architecture
 
