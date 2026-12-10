@@ -65,13 +65,13 @@ def test_physical_derivatives(fuel, symbol):
 
 
 def test_calibration_and_options():
-    for actype, options in (
-        ("A320", {}),
-        ("A320", {"tsfc": 1.8e-5, "idle_fuel_flow": 0.1}),
-        ("A388", {"tsfc": 1.6e-5}),
+    for actype, tsfc, idle_fuel_flow in (
+        ("A320", None, None),
+        ("A320", 1.8e-5, 0.1),
+        ("A388", 1.6e-5, None),
     ):
-        fuel = top.AeroXFuelFlow(actype, **options)
-        reference = build_fuel_model(actype, **options)
+        fuel = top.AeroXFuelFlow(actype, tsfc=tsfc, idle_fuel_flow=idle_fuel_flow)
+        reference = build_fuel_model(actype, tsfc=tsfc, idle_fuel_flow=idle_fuel_flow)
         assert fuel.enroute(66159, 448, 32000) == pytest.approx(
             numpy_flow(reference, STATES[1]), rel=1e-13
         )
@@ -101,6 +101,7 @@ def test_performance_engine_selection(actype, engine, expected_engine, family):
         use_synonym=True,
         dT=8,
     )
+    assert isinstance(optimizer.fuelflow, top.AeroXFuelFlow)
     assert optimizer.fuelflow.fuel.calibration == family
     assert optimizer.engtype == expected_engine
     assert optimizer._numeric_fuelflow is optimizer.fuelflow
@@ -196,6 +197,7 @@ def test_force_constraints_use_aerox_geometry():
     t_trop = aero.T0 + 11000 * aero.beta
     p_trop = aero.p0 * (t_trop / aero.T0) ** (-aero.g0 / (aero.beta * aero.R))
     pressure = p_trop * np.exp(-aero.g0 * (h - 11000) / (aero.R * t_trop))
+    assert ac.wing is not None and ac.wing.area is not None
     qS = 0.5 * aero.gamma * pressure * mach**2 * ac.wing.area
     cl = mass * aero.g0 / qS
     for margin in (1, 0.8):
@@ -221,7 +223,6 @@ def test_custom_calibration_with_aerox_drag():
     "phase", [top.Cruise, top.CompleteFlight, top.Climb, top.Descent]
 )
 def test_optimization(fuel, phase):
-    models = dict(performance_model="aerox", engine="CFM56-5B4")
     options = {}
     if phase is top.Cruise:
         optimizer = phase(
@@ -230,7 +231,8 @@ def test_optimization(fuel, phase):
             "EDDF",
             m0=66159,
             dT=6,
-            **models,
+            performance_model="aerox",
+            engine="CFM56-5B4",
             h_min=30000 * aero.ft,
             h_max=37000 * aero.ft,
         )
@@ -238,7 +240,14 @@ def test_optimization(fuel, phase):
         optimizer.fix_cruise_altitude()
         optimizer.fix_mach_number()
     else:
-        optimizer = phase("A320", "LFPG", "EDDM", m0=66159, **models)
+        optimizer = phase(
+            "A320",
+            "LFPG",
+            "EDDM",
+            m0=66159,
+            performance_model="aerox",
+            engine="CFM56-5B4",
+        )
         optimizer.setup(nodes=12, max_iter=800)
         if phase in (top.Climb, top.Descent):
             optimizer.cruise.setup(nodes=6, max_iter=800)
