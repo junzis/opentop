@@ -3,6 +3,7 @@ from importlib.metadata import version
 from . import rad, tools, vis
 from ._path_validation import PhysicalValidationOptions
 from ._step_climb import StepClimbOptions
+from .aerox import AeroXFuelFlow
 from .base import Base
 from .climb import Climb
 from .cruise import Cruise
@@ -29,6 +30,7 @@ from .routing import RouteSelectionConfig
 
 __all__ = [
     "AcropoleFuelFlow",
+    "AeroXFuelFlow",
     "Base",
     "Climb",
     "CompleteFlight",

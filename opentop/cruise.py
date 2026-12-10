@@ -26,8 +26,8 @@ from ._types import LatLon
 from .base import Base
 
 if TYPE_CHECKING:
+    from ._fuel import FuelFlowOverride
     from ._options import TrajectoryResult
-    from .neural import FuelFlowOverride
 
 
 class Cruise(Base):
@@ -345,7 +345,9 @@ class Cruise(Base):
         for state, control in transcription.path_points(performance_points):
             v = oc.aero.mach2tas(control[0], state[2], dT=self.dT)
             tas, alt = v / kts, state[2] / ft
-            thrust_max = self._thrust_climb(tas, alt)
+            thrust_max = self._available_thrust(
+                tas, alt, transcription.physical_contract
+            )
             drag = self._constrain_clean_performance(
                 opti, state[3], tas, alt, thrust_max
             )

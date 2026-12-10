@@ -157,7 +157,7 @@ def configured_rows(optimizer, state, control, context, contract):
         state,
         control,
         energy=contract != "cruise",
-        thrust_kind="cruise" if contract == "descent" else "climb",
+        phase=contract,
     )
 
 

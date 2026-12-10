@@ -26,6 +26,20 @@ resolution-markers = [
 casadi = false
 
 [[package]]
+name = "aerox"
+version = "0.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c8/fe/5b72c4f94ed742a5c40c87c4591a968ccd50ea9b41fee5a648194e833cdd/aerox-0.9.tar.gz", hash = "sha256:a6fdcb044ea4aaf21dfdb9aa8d887a19717a66b53dcbc357fc1072ed22f93a0e", size = 2098160, upload-time = "2026-12-10T12:25:47.793Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/72/629c22c860722953f0c2f19dcbfd3f480772bd2f43e9e50add7eaa1139e6/aerox-0.9-py3-none-any.whl", hash = "sha256:d2363e8b73d229f2cd077c4b87c5c2f7e001b03f3ffed5f5e8842e23bb0e3f7d", size = 1773829, upload-time = "2026-12-10T12:25:46.228Z" },
+]
+
+[[package]]
 name = "aiohappyeyeballs"
 version = "2.6.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2989,6 +3003,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+aerox = [
+    { name = "aerox", marker = "python_full_version >= '3.12'" },
+]
 neural = [
     { name = "casadi" },
     { name = "onnx" },
@@ -3012,6 +3029,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aerox", marker = "python_full_version >= '3.12' and extra == 'aerox'", specifier = ">=0.9" },
     { name = "cartopy", specifier = ">=0.25" },
     { name = "casadi", specifier = ">=3.7" },
     { name = "casadi", marker = "extra == 'neural'", specifier = ">=3.8.1" },
@@ -3028,7 +3046,7 @@ requires-dist = [
     { name = "traffic", marker = "extra == 'replay'", specifier = ">=2" },
     { name = "xarray", specifier = ">=2026.2" },
 ]
-provides-extras = ["neural", "replay"]
+provides-extras = ["aerox", "neural", "replay"]
 
 [package.metadata.requires-dev]
 dev = [

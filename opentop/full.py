@@ -25,8 +25,8 @@ from ._types import LatLon
 from .base import Base
 
 if TYPE_CHECKING:
+    from ._fuel import FuelFlowOverride
     from ._options import TrajectoryResult
-    from .neural import FuelFlowOverride
 
 
 class CompleteFlight(Base):

@@ -574,6 +574,26 @@ See the [changelog](https://github.com/junzis/opentop/releases) for details.
 
 MIT License. See [LICENSE](LICENSE) for details.
 
+## AeroX performance model
+
+On Python 3.12 or newer, run `uv sync --extra aerox` in this checkout.
+Select `performance_model="aerox"` in `Cruise`, `CompleteFlight`, `Climb` or `Descent`.
+
+```python
+import opentop as top
+
+cruise = top.Cruise(
+    "A320", "EHAM", "EDDF", performance_model="aerox", engine="CFM56-5B4"
+)
+result = cruise.trajectory(objective="fuel", result_object=True)
+```
+
+AeroX 0.9 supplies geometry-based clean drag, total fuel flow in kg/s
+and engine-specific maximum climb and cruise thrust in newtons.
+The fuel calibration uses cruise fuel burn and has limited accuracy in
+descent. See the [API guide](docs/api-guide.md#aerox-performance-model)
+for input units, supported aircraft and engine selection.
+
 ## Optional neural fuel models
 
 The Python optimizers `Cruise`, `CompleteFlight`, `Climb`, and `Descent` accept

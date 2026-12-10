@@ -87,16 +87,10 @@ def fuel_row(optimizer, derivative):
     )
 
 
-def physical_rows(
-    optimizer, state, control, *, buffer=0.0, energy=True, thrust_kind="climb"
-):
+def physical_rows(optimizer, state, control, *, buffer=0.0, energy=True, phase="climb"):
     speed = oc.aero.mach2tas(control[0], state[2], dT=optimizer.dT)
     tas, altitude = speed / kts, state[2] / ft
-    thrust = (
-        optimizer.thrust.cruise(tas, altitude, dT=optimizer.dT)
-        if thrust_kind == "cruise"
-        else optimizer._thrust_climb(tas, altitude)
-    )
+    thrust = optimizer._available_thrust(tas, altitude, phase)
     clean, drag = clean_rows(optimizer, state[3], tas, altitude, thrust, buffer=buffer)
     rows = list(clean)
     if energy:

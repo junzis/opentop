@@ -29,6 +29,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+aerox = ["aerox>=0.9; python_version >= '3.12'"]
 neural = ["casadi>=3.8.1", "onnx>=1.18"]
 replay = [
     "traffic>=2",

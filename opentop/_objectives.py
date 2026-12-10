@@ -65,6 +65,8 @@ def obj_fuel(
         ff_model = fuelflow
         v = oc.aero.mach2tas(mach, h, dT=dT)  # type: ignore[arg-type]  # openap stubs say int, float/symbolic works
     else:
+        if fuel_model is None and performance_model.lower() == "aerox":
+            fuel_model = fuelflow  # The selected model accepts numeric inputs too.
         ff_model = (
             fuel_model
             if fuel_model is not None

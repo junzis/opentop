@@ -54,7 +54,8 @@ def to_dataframe(
         actype: Aircraft type string (for FuelFlow).
         engtype: Engine type string (for FuelFlow).
         use_synonym: Forwarded to ``openap.FuelFlow``.
-        fuel_model: Optional fuel-flow override, also used by the mass dynamics.
+        fuel_model: Fuel model used by the mass dynamics. Required for AeroX
+            because the thrust engine alone does not identify its calibration.
         interpolant: Optional CasADi grid-cost interpolant.
         time_dependent: Whether grid cost is time-dependent.
         n_dim: 3 or 4; auto-detected from interpolant if None.

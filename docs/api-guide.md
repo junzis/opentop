@@ -8,7 +8,8 @@ import opentop as top
 
 ## Performance and fuel selection
 
-`performance_model="openap"` is the default. `"bada3"` and `"bada4"` require
+`performance_model="openap"` is the default. `"aerox"` uses AeroX clean drag
+and fuel with AeroX maximum thrust. `"bada3"` and `"bada4"` require
 `bada_path=` and the corresponding external data. The baseline supplies thrust,
 drag and default fuel flow. Operating limits and mass limits still use OpenAP
 aircraft data; selecting BADA does not replace every aircraft parameter.
@@ -54,6 +55,63 @@ zero. `engine=` does not recalibrate Acropole's CSV scale or reconfigure supplie
 correction models. See the [neural notes](design/neural_fuel.md#model-configuration-contract)
 for physical corrections and compatibility checks. The CLI does not expose the
 neural override; configure it through Python.
+
+### AeroX performance model
+
+On Python 3.12 or newer, install the extra with `uv sync --extra aerox` in
+this checkout. To use the checkout from another uv project, run
+`uv add '/path/to/opentop[aerox]'` there.
+
+```python
+optimizer = top.Cruise(
+    "A320", "EHAM", "EDDF", performance_model="aerox", engine="CFM56-5B4",
+)
+flow = optimizer.fuelflow.enroute(mass=66159, tas=448, alt=32000)  # 0.7172 kg/s
+```
+
+`enroute` returns total aircraft fuel flow in kg/s. It takes mass in kg, true
+airspeed in knots, pressure altitude in ft, vertical speed in ft/min and ISA
+temperature offset in K. Vertical speed and temperature offset default to zero.
+Numeric inputs broadcast, and CasADi inputs use the same expression as the
+optimizer. AeroX fuel assumes zero along-path acceleration. OpenTOP uses the
+same AeroX geometry and ISA Reynolds-number convention for clean drag and
+lift-margin drag. The margin check evaluates the full drag expression, including
+wave drag, at 1.25 times the level-flight lift coefficient. This can constrain
+both cruise Mach and altitude. AeroX 0.9 supplies maximum cruise thrust for
+ordinary cruise and descent, and maximum climb thrust for climb, step-climb
+and complete-flight optimization. OpenAP supplies emissions, aircraft limits and
+WRAP kinematics. See the [AeroX thrust ratings and their limits](https://github.com/open-aviation/aerox/blob/v0.9/docs/thrust.md).
+
+Use an ISA offset from −25 K through +15 K for trajectory optimization.
+Outside that range OpenAP 2.6.0 limits the offset when converting Mach to TAS,
+while AeroX evaluates the supplied offset. The two models can then evaluate
+different Mach numbers for the same trajectory state.
+
+AeroX 0.9 has 20 fuel calibrations across 16 types. The supported types are
+A319, A320, A321, A20N, A21N, A332, A333, A359, B737, B738, B739, B744,
+B772, B77W, B789 and B78X.
+`aerox.models.available_fuel_models()` lists the installed type and engine-family
+pairs. For `engine=`, use an engine name from the aircraft record. Omitting it
+selects the mixed-fleet calibration if available, otherwise the default engine.
+When AeroX selects a specific engine, OpenTOP uses it for thrust and emissions.
+For a mixed-fleet calibration, those models use the AeroX aircraft's default
+engine unless an engine was supplied. Trajectory optimization also requires OpenAP aircraft
+and WRAP coverage. With OpenAP 2.6.0, A20N, A21N, A359 and B772 need
+`use_synonym=True` for the optimizer. B78X has an AeroX fuel calibration
+but lacks an OpenAP aircraft record or synonym in that release.
+
+For fuel-only use or custom calibration, construct
+`top.AeroXFuelFlow("A320", engine="CFM56-5B4", tsfc=1.8e-5)`.
+Additional options such as `tsfc` and `idle_fuel_flow` pass through to
+`aerox.models.build_fuel_model`. Pass the object as `fuel_model=` to replace
+the selected performance model's fuel flow.
+
+The geometry-based drag model assumes clean flight. AeroX fits effective
+thrust-specific fuel consumption to cruise measurements. This gives limited evidence
+for idle, speed-brake use and configuration changes. On ten-second samples
+above 10,000 ft from two A320 CFM56-5B aircraft, AeroX reports mean absolute
+percentage errors of 1.98% in climb, 2.13% in cruise and 42.96% in descent.
+See the [AeroX 0.9 fuel model and evaluation](https://github.com/open-aviation/aerox/blob/v0.9/docs/fuel.md).
 
 ## Loading and initialization
 

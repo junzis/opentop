@@ -9,7 +9,10 @@ import openap
 import openap.casadi as oc
 from openap.backends import CasadiBackend, NumpyBackend
 
-PerformanceModelName = Literal["openap", "bada3", "bada4"]
+from ._fuel import FuelFlowOverride
+from .aerox import AeroXFuelFlow, _AeroXDrag, _AeroXThrust
+
+PerformanceModelName = Literal["openap", "aerox", "bada3", "bada4"]
 
 
 @dataclass(frozen=True)
@@ -26,9 +29,9 @@ class PerformanceModels:
 
 def normalize_model_name(name: str) -> PerformanceModelName:
     key = name.lower()
-    if key not in {"openap", "bada3", "bada4"}:
+    if key not in {"openap", "aerox", "bada3", "bada4"}:
         raise ValueError(
-            "performance_model must be one of 'openap', 'bada3', or 'bada4'"
+            "performance_model must be one of 'openap', 'aerox', 'bada3', or 'bada4'"
         )
     return key  # type: ignore[return-value]
 
@@ -77,44 +80,55 @@ def build_performance_models(
     performance_model: str = "openap",
     bada_path: str | None = None,
     symbolic: bool = True,
+    fuel_model: FuelFlowOverride | None = None,
 ) -> PerformanceModels:
     name = normalize_model_name(performance_model)
     backend = CasadiBackend() if symbolic else NumpyBackend()
 
-    if name == "openap":
+    if name in {"openap", "aerox"}:
         aircraft = oc.prop.aircraft(actype, use_synonym=use_synonym)
         engtype = engine or aircraft["engine"]["default"]
-        engine_data = oc.prop.engine(engtype)
-        force_engine = engine is not None
-        # OpenAP emits this warning once for Drag and again for FuelFlow on
-        # every optimizer construction. Wave drag remains intentionally
-        # enabled; only its repetitive experimental-status warning is hidden.
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r"Warning: Wave drag is experimental\.",
-                category=UserWarning,
-                module=r"openap\.drag",
+        if name == "aerox":
+            # Preserve the mixed-fleet calibration when the engine is omitted.
+            fuelflow = (
+                fuel_model
+                if fuel_model is not None
+                else AeroXFuelFlow(actype, engine=engine)
             )
-            drag = oc.Drag(actype, wave_drag=True, use_synonym=use_synonym)
-            fuelflow = oc.FuelFlow(
+            drag = _AeroXDrag(actype, fuelflow)
+            if engine is None and isinstance(fuelflow, AeroXFuelFlow):
+                engine = fuelflow.fuel.engine
+            thrust = _AeroXThrust(actype, engine)
+            engtype = thrust.engine
+        else:
+            thrust = oc.Thrust(
                 actype,
                 engtype,
-                wave_drag=True,
                 use_synonym=use_synonym,
-                force_engine=force_engine,
+                force_engine=engine is not None,
             )
+            # OpenAP warns for each of Drag and FuelFlow when wave drag is enabled.
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r"Warning: Wave drag is experimental\.",
+                    category=UserWarning,
+                    module=r"openap\.drag",
+                )
+                drag = oc.Drag(actype, wave_drag=True, use_synonym=use_synonym)
+                fuelflow = oc.FuelFlow(
+                    actype,
+                    engtype,
+                    wave_drag=True,
+                    use_synonym=use_synonym,
+                    force_engine=engine is not None,
+                )
         return PerformanceModels(
             name=name,
             aircraft=aircraft,
             engtype=engtype,
-            engine=engine_data,
-            thrust=oc.Thrust(
-                actype,
-                engtype,
-                use_synonym=use_synonym,
-                force_engine=force_engine,
-            ),
+            engine=oc.prop.engine(engtype),
+            thrust=thrust,
             drag=drag,
             fuelflow=fuelflow,
             emission=oc.Emission(actype, engtype, use_synonym=use_synonym),
@@ -198,6 +212,11 @@ def build_numeric_fuelflow(
     bada_path: str | None,
 ) -> Any:
     name = normalize_model_name(performance_model)
+    if name == "aerox":
+        # A thrust engine cannot identify a mixed-fleet or custom calibration.
+        raise ValueError(
+            "Pass the selected AeroX fuel model as fuel_model for reporting."
+        )
     if name == "openap":
         # Numeric reporting/objectives must use the same wave-drag setting
         # as build_performance_models, especially near the cruise Mach limit.

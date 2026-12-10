@@ -18,8 +18,8 @@ from .base import Base
 from .cruise import Cruise
 
 if TYPE_CHECKING:
+    from ._fuel import FuelFlowOverride
     from ._options import TrajectoryResult
-    from .neural import FuelFlowOverride
 
 
 class Descent(Base):
@@ -292,7 +292,7 @@ class Descent(Base):
             v = oc.aero.mach2tas(control[0], state[2], dT=self.dT)
             tas = v / kts
             alt = state[2] / ft
-            thrust_max = self.thrust.cruise(tas, alt, dT=self.dT)
+            thrust_max = self._available_thrust(tas, alt, "descent")
             drag = self._constrain_clean_performance(opti, mass, tas, alt, thrust_max)
             excess_energy = (thrust_max - drag) * v - mass * oc.aero.g0 * control[1]
             opti.subject_to(excess_energy >= 0)

@@ -14,17 +14,7 @@ from openap.casadi import aero
 
 import numpy as np
 
-
-def _evaluate(function: Any, *values: Any) -> Any:
-    """Keep scalar, array and symbolic evaluations on the same expression."""
-    if any(isinstance(value, (ca.MX, ca.SX, ca.DM)) for value in values):
-        return function(*values)
-    arrays = np.broadcast_arrays(*[np.asarray(value, dtype=float) for value in values])
-    if not arrays[0].size:
-        return np.empty(arrays[0].shape)
-    result = np.asarray(function(*[a.reshape(1, -1) for a in arrays]))
-    result = result.reshape(arrays[0].shape)
-    return float(result) if result.ndim == 0 else result
+from ._fuel import _evaluate
 
 
 def _import_acropole(path: Path, activation_smoothing: float = 0.0) -> Any:

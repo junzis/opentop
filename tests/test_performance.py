@@ -1,3 +1,4 @@
+import sys
 import warnings
 
 import pytest
@@ -6,6 +7,13 @@ from openap.aero import ft, kts
 import numpy as np
 import opentop as top
 from opentop._performance import build_numeric_fuelflow, build_performance_models
+
+
+def test_missing_aerox_extra(monkeypatch):
+    monkeypatch.setitem(sys.modules, "aerox", None)
+    top.Cruise("A320", "EHAM", "EDDF")
+    with pytest.raises(ImportError, match=r"Install opentop\[aerox\]"):
+        top.Cruise("A320", "EHAM", "EDDF", performance_model="aerox")
 
 
 def test_openap_model_build_suppresses_wave_drag_warning():

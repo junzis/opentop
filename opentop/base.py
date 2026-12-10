@@ -27,8 +27,8 @@ from ._transcription import AircraftTranscription
 from ._types import LatLon, Symbolic
 
 if TYPE_CHECKING:
+    from ._fuel import FuelFlowOverride
     from ._options import TrajectoryResult
-    from .neural import FuelFlowOverride
 
 
 class Base:
@@ -87,7 +87,7 @@ class Base:
                 engine.
             use_synonym (bool, optional): Use aircraft type synonym. Defaults to False.
             dT (float, optional): Temperature shift from standard ISA. Default = 0.
-            performance_model: Performance model name: "openap", "bada3", or "bada4".
+            performance_model: One of "openap", "aerox", "bada3", or "bada4".
             bada_path: Path to BADA data when using BADA performance models.
             payload: Payload mass in kg. When provided, initial mass is optimized
                 between OEW + payload and the aircraft's fuel/MTOW limit; m0 is used
@@ -125,6 +125,7 @@ class Base:
             use_synonym=self.use_synonym,
             performance_model=self.performance_model,
             bada_path=self.bada_path,
+            fuel_model=fuel_model,
         )
         self.performance_model = models.name
         self.aircraft = models.aircraft
@@ -183,7 +184,7 @@ class Base:
     @cached_property
     def _numeric_fuelflow(self) -> Any:
         """Resolve numeric fuel once, sharing the override with symbolic dynamics."""
-        if self.fuel_model is not None:
+        if self.fuel_model is not None or self.performance_model == "aerox":
             return self.fuelflow
         return build_numeric_fuelflow(
             self.actype,
@@ -362,7 +363,7 @@ class Base:
             windfield: DataFrame with columns [longitude, latitude, h, ts, u, v].
         """
         if self.fuel_model is not None:
-            raise ValueError("Neural fuel optimization currently requires still air.")
+            raise ValueError("Fuel model overrides currently require still air.")
         self.wind = tools.PolyWind(
             windfield, self.proj, self.lat1, self.lon1, self.lat2, self.lon2
         )
@@ -478,7 +479,7 @@ class Base:
             **kwargs: Passed to the objective function.
         """
         if self.fuel_model is not None and self.wind is not None:
-            raise ValueError("Neural fuel optimization currently requires still air.")
+            raise ValueError("Fuel model overrides currently require still air.")
         # Model variables — CasADi stubs incorrectly type MX.sym(str) as MX.sym(MX)
         xp = ca.MX.sym("xp")  # type: ignore[arg-type]
         yp = ca.MX.sym("yp")  # type: ignore[arg-type]
@@ -1114,6 +1115,13 @@ class Base:
             return self.thrust.climb(tas, alt, 0, dT=self.dT)
         return self.thrust.climb(tas, alt, dT=self.dT)
 
+    def _available_thrust(self, tas: Any, alt: Any, phase: str) -> Any:
+        if phase == "descent" or (
+            phase == "cruise" and self.performance_model == "aerox"
+        ):
+            return self.thrust.cruise(tas, alt, dT=self.dT)
+        return self._thrust_climb(tas, alt)
+
     def _clean_drag_polar_params(self, tas: Any, alt: Any) -> dict[str, Any]:
         if hasattr(self.drag, "clean_drag_polar_params"):
             return self.drag.clean_drag_polar_params(tas=tas, alt=alt, dT=self.dT)
@@ -1123,6 +1131,10 @@ class Base:
     def _lift_margin_drag(
         self, mass: Any, tas: Any, alt: Any, margin: float = 0.8
     ) -> Any:
+        if self.performance_model == "aerox":
+            # At the same dynamic pressure, 1/margin times the weight gives
+            # CL/margin in the full AeroX geometry and wave-drag expression.
+            return self.drag.clean(mass / margin, tas, alt, dT=self.dT)
         h = alt * ft
         v = tas * kts
         area = self.drag.S if hasattr(self.drag, "S") else self.aircraft["wing"]["area"]

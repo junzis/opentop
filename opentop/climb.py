@@ -16,8 +16,8 @@ from .base import Base
 from .cruise import Cruise
 
 if TYPE_CHECKING:
+    from ._fuel import FuelFlowOverride
     from ._options import TrajectoryResult
-    from .neural import FuelFlowOverride
 
 
 class Climb(Base):
@@ -47,7 +47,7 @@ class Climb(Base):
             engine: Engine type override. Defaults to aircraft default.
             use_synonym: Use aircraft type synonym. Default False.
             dT: ISA temperature deviation (K). Default 0.
-            performance_model: Performance model name: "openap", "bada3", or "bada4".
+            performance_model: One of "openap", "aerox", "bada3", or "bada4".
             bada_path: Path to BADA data when using BADA performance models.
             fuel_model: Still-air fuel override, also used for preliminary cruise.
         """
