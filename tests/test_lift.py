@@ -113,7 +113,7 @@ def test_auto_selection_and_fallback():
     with pytest.raises(ValueError, match="parameters"):
         resolve_lift_limit(top.LiftLimit(), "C550", "openap")
     with pytest.raises(ValueError, match="lift_limit"):
-        resolve_lift_limit("typo", "A320", "openap")
+        resolve_lift_limit("typo", "A320", "openap")  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.parametrize("phase", [top.Climb, top.Descent])
@@ -125,6 +125,7 @@ def test_preliminary_cruise_respects_settings(phase):
 
 def test_terminal_transition_and_cruise_thrust_independence():
     opt = top.CompleteFlight("A320", "EHAM", "EDDF")
+    assert opt.lift_limit is not None
     for height in (100, 3000, 3500, 4000, 38000):
         tas = 430 if height > 4000 else 210
         values = []
@@ -155,7 +156,8 @@ def test_vmo_and_energy_are_distinct_from_maneuver_limit():
     for cas in (349, 351):
         tas = oc.aero.cas2tas(cas * kts, state[2]) / kts
         rows, _ = clean_rows(c, state[3], tas, 20000, 60000)
-        assert (float(rows[2].audit_residual) > 0) == (cas < 350)
+        vmo = next(row for row in rows if row.name == "vmo")
+        assert (float(vmo.audit_residual) > 0) == (cas < 350)
 
 
 def test_aerox_high_altitude_default_regression():
@@ -175,6 +177,7 @@ def test_aerox_high_altitude_default_regression():
     result = c.trajectory(result_object=True)
     assert result.success, result.status
     assert result.df.altitude.min() == pytest.approx(38000, abs=0.1)
+    assert c.physical_validation_diagnostics is not None
     assert c.physical_validation_diagnostics["success"]
     x = ca.DM([0, 0, 38000 * ft, 60000, 0])
     u = ca.DM([0.78, 2.54, 0])
@@ -252,5 +255,6 @@ def test_fast_descent_stays_below_mmo(backend):
     result = d.trajectory(
         "time", df_cruise=seed, remove_cruise=False, result_object=True
     )
+    assert result is not None
     assert result.success, result.status
     assert result.df.mach.max() <= d.mach_max + 1e-6
