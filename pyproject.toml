@@ -1,6 +1,6 @@
 [project]
 name = "opentop"
-version = "2.9"
+version = "2.10"
 description = "Trajectory OPtimizer based on OpenAP model"
 authors = [{ name = "Junzi Sun", email = "git@junzis.com" }]
 license = "MIT"
