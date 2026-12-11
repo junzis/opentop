@@ -20,6 +20,7 @@ except ImportError:
     warnings.warn("cfgrib and sklearn are required for wind integration")
 
 from . import _dynamics, _objectives, _trajectory
+from ._lift import LiftOption, resolve_lift_limit
 from ._path_validation import resolve_validation, solve_validated
 from ._performance import build_numeric_fuelflow, build_performance_models
 from ._physical_constraints import clean_rows, fuel_row
@@ -73,6 +74,9 @@ class Base:
         bada_path: str | None = None,
         payload: float | None = None,
         fuel_model: FuelFlowOverride | None = None,
+        *,
+        lift_limit: LiftOption = "auto",
+        thrust_fraction: float = 0.95,
     ) -> None:
         """OpenAP trajectory optimizer.
 
@@ -96,6 +100,9 @@ class Base:
                 Overrides fuel flow while retaining the selected force models.
                 engine configures the baseline models and emissions, not the
                 override's training parameters or its correction models.
+            lift_limit: "auto" uses the clean maneuver model where available.
+                Pass LiftLimit() to require coverage or "legacy" for lift drag.
+            thrust_fraction: Fraction of rated thrust available for level drag.
         """
         if isinstance(origin, str):
             ap1 = openap.nav.airport(origin)
@@ -128,6 +135,10 @@ class Base:
             fuel_model=fuel_model,
         )
         self.performance_model = models.name
+        self.lift_limit = resolve_lift_limit(lift_limit, actype, self.performance_model)
+        if not 0 < thrust_fraction <= 1:
+            raise ValueError("thrust_fraction must be in (0, 1]")
+        self.thrust_fraction = thrust_fraction
         self.aircraft = models.aircraft
         self.engtype = models.engtype
         self.engine = models.engine
@@ -1059,6 +1070,11 @@ class Base:
     def _effective_solver_options(self) -> dict[str, Any]:
         """Return build-specific defaults without changing requested options."""
         options = self.solver_options.copy()
+        if getattr(self, "_objective_rescale", 1.0) > 1 and self.lift_limit is not None:
+            # Dividing a large objective by its initial value can leave tiny
+            # gradients in the wider feasible region. Preserve stationarity
+            # accuracy without changing the objective or feasibility tolerances.
+            options.setdefault("ipopt.nlp_scaling_obj_target_gradient", 1.0)
         if getattr(self, "_auto_expand", False):
             options.setdefault("expand", True)
         return options
@@ -1157,7 +1173,6 @@ class Base:
         alt: Any,
         thrust_max: Any,
         *,
-        drag_margin: float = 0.95,
         lift_drag_margin: float = 0.9,
     ) -> Any:
         rows, drag = clean_rows(
@@ -1166,7 +1181,6 @@ class Base:
             tas,
             alt,
             thrust_max,
-            drag_margin=drag_margin,
             lift_drag_margin=lift_drag_margin,
             buffer=getattr(self, "_physical_path_buffer", 0.0),
         )

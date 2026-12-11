@@ -11,6 +11,7 @@ from openap.aero import fpm, ft, kts
 import numpy as np
 import pandas as pd
 
+from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
 from ._transcription import AircraftTranscription
 from ._types import LatLon
@@ -38,6 +39,8 @@ class Descent(Base):
         bada_path: str | None = None,
         *,
         fuel_model: FuelFlowOverride | None = None,
+        lift_limit: LiftOption = "auto",
+        thrust_fraction: float = 0.95,
     ) -> None:
         super().__init__(
             actype,
@@ -50,6 +53,8 @@ class Descent(Base):
             performance_model=performance_model,
             bada_path=bada_path,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
         self.cruise = Cruise(
             actype,
@@ -62,6 +67,8 @@ class Descent(Base):
             performance_model=performance_model,
             bada_path=bada_path,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
 
     def init_conditions(
@@ -114,6 +121,12 @@ class Descent(Base):
         mass_oew = self.oew
         mass_tod = df_cruise.mass.iloc[0]
         cruise_mach = df_cruise.mach.max()
+        initial_mach_max = cruise_mach + 0.1
+        if self.lift_limit is not None:
+            # A supplied cruise profile and the initial speed allowance must
+            # both stay within the maneuver curve's operating Mach range.
+            cruise_mach = min(cruise_mach, self.mach_max)
+            initial_mach_max = min(initial_mach_max, self.mach_max)
 
         if alt_start is not None:
             h_start = alt_start * ft
@@ -170,7 +183,7 @@ class Descent(Base):
 
         # Control init - lower and upper bounds
         self.u_0_lb = [cruise_mach - 0.1, -2500 * fpm, initial_psi - pi / 4]
-        self.u_0_ub = [cruise_mach + 0.1, 0 * fpm, initial_psi + pi / 4]
+        self.u_0_ub = [initial_mach_max, 0 * fpm, initial_psi + pi / 4]
 
         # Control final - lower and upper bounds
         self.u_f_lb = [0.1, -2500 * fpm, final_psi - pi / 4]

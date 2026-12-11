@@ -10,6 +10,7 @@ from openap.aero import fpm, ft, kts
 import numpy as np
 import pandas as pd
 
+from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
 from ._types import LatLon
 from .base import Base
@@ -36,6 +37,8 @@ class Climb(Base):
         bada_path: str | None = None,
         *,
         fuel_model: FuelFlowOverride | None = None,
+        lift_limit: LiftOption = "auto",
+        thrust_fraction: float = 0.95,
     ) -> None:
         """Climb phase trajectory optimizer.
 
@@ -62,6 +65,8 @@ class Climb(Base):
             performance_model=performance_model,
             bada_path=bada_path,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
         self.cruise = Cruise(
             actype,
@@ -74,6 +79,8 @@ class Climb(Base):
             performance_model=performance_model,
             bada_path=bada_path,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
 
     def init_conditions(

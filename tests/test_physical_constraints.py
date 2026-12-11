@@ -10,7 +10,7 @@ from opentop._physical_constraints import energy_row, physical_rows
 
 
 def test_named_rows_preserve_audit_and_native_algebra():
-    optimizer = top.Cruise("A320", "EHAM", "LGAV", m0=70000)
+    optimizer = top.Cruise("A320", "EHAM", "LGAV", m0=70000, lift_limit="legacy")
     optimizer.setup(nodes=3)
     x, u = ca.MX.sym("x", 5), ca.MX.sym("u", 3)
     rows = physical_rows(optimizer, x, u)

@@ -45,6 +45,7 @@ def optimizer(force_model, bada_path, neural=None):
         "EHAM",
         "EDDF",
         performance_model=force_model,
+        lift_limit="legacy",
         bada_path=str(bada_path) if force_model == "bada4" else None,
         fuel_model=neural,
         h_min=30000 * ft,

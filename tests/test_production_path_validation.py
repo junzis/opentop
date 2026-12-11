@@ -15,7 +15,7 @@ from opentop._continuous_step import pulse_pattern, step_timestep_defaults
 
 
 def test_phase_contract_uses_only_configured_rows_and_descent_thrust():
-    optimizer = top.Cruise("A320", "EHAM", "LGAV", m0=70000)
+    optimizer = top.Cruise("A320", "EHAM", "LGAV", m0=70000, lift_limit="legacy")
     state = ca.DM([0, 0, 10000, 65000, 0])
     control, context = ca.DM([0.7, 0, 0]), ca.DM.zeros(2)
     ordinary = pv.configured_rows(optimizer, state, control, context, "cruise")

@@ -28,7 +28,8 @@ class PhysicalValidationOptions:
     At most ``max_repairs`` additional solves follow the initial solve. Force
     residuals are divided by available thrust; the BADA fuel-domain residual
     retains kg/s units. Their acceptance tolerance is 1e-7 in the reported unit.
-    Repair adds a 1e-4 dimensionless force buffer, never a kg/s fuel buffer.
+    Repair adds a 1e-4 buffer to dimensionless rows, including lift and VMO,
+    never to the kg/s fuel row.
     """
 
     enabled: bool = True
@@ -156,7 +157,6 @@ def configured_rows(optimizer, state, control, context, contract):
         optimizer,
         state,
         control,
-        energy=contract != "cruise",
         phase=contract,
     )
 

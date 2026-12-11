@@ -74,18 +74,33 @@ airspeed in knots, pressure altitude in ft, vertical speed in ft/min and ISA
 temperature offset in K. Vertical speed and temperature offset default to zero.
 Numeric inputs broadcast, and CasADi inputs use the same expression as the
 optimizer. AeroX fuel assumes zero along-path acceleration. OpenTOP uses the
-same AeroX geometry and ISA Reynolds-number convention for clean drag and
-lift-margin drag. The margin check evaluates the full drag expression, including
-wave drag, at 1.25 times the level-flight lift coefficient. This can constrain
-both cruise Mach and altitude. AeroX 0.9 supplies maximum cruise thrust for
+same AeroX geometry and ISA Reynolds-number convention for clean drag.
+Only the legacy lift calculation evaluates drag at 1.25 times the level-flight
+lift coefficient. AeroX 0.9 supplies maximum cruise thrust for
 ordinary cruise and descent, and maximum climb thrust for climb, step-climb
 and complete-flight optimization. OpenAP supplies emissions, aircraft limits and
 WRAP kinematics. See the [AeroX thrust ratings and their limits](https://github.com/open-aviation/aerox/blob/v0.9/docs/thrust.md).
+
+### Clean lift and propulsion limits
+
+OpenAP and AeroX use a Mach-dependent maneuver limit by default for aircraft
+with published design data. Use `lift_limit="legacy"` to reproduce the earlier
+performance constraints. The default `"auto"` retains the old calculation for
+BADA and warns before falling back for an unlisted OpenAP or AeroX type.
+Passing `lift_limit=top.LiftLimit()` explicitly requires model coverage.
+The independent `thrust_fraction` defaults to 0.95.
+
+See [lift and thrust constraints](lift.md) for the equations, coverage,
+terminal transition, limitations and an A320 reference calculation.
+
+### Temperature offsets
 
 Use an ISA offset from −25 K through +15 K for trajectory optimization.
 Outside that range OpenAP 2.6.0 limits the offset when converting Mach to TAS,
 while AeroX evaluates the supplied offset. The two models can then evaluate
 different Mach numbers for the same trajectory state.
+
+### AeroX coverage
 
 AeroX 0.9 has 20 fuel calibrations across 16 types. The supported types are
 A319, A320, A321, A20N, A21N, A332, A333, A359, B737, B738, B739, B744,

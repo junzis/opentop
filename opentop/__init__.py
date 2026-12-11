@@ -1,6 +1,7 @@
 from importlib.metadata import version
 
 from . import rad, tools, vis
+from ._lift import LiftLimit
 from ._path_validation import PhysicalValidationOptions
 from ._step_climb import StepClimbOptions
 from .aerox import AeroXFuelFlow
@@ -37,6 +38,7 @@ __all__ = [
     "Cruise",
     "Descent",
     "FlightSpec",
+    "LiftLimit",
     "MultiAircraft",
     "MultiAircraftResult",
     "NeuralFuelFlow",

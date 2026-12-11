@@ -225,13 +225,27 @@ process. Its selected result receives a final strict audit; it is not repaired
 under a different candidate's mode parameters. Historical 8--16 minute search
 results refer to this older method, not the continuous default.
 
+### Lift and propulsion
+
+For supported OpenAP and AeroX types, the default clean maneuver limit uses a
+Mach-dependent lift curve with a 1.3 g allowance. Ordinary cruise checks
+level thrust reserve, climb power and VMO separately. The curve is an
+engineering estimate. Use `lift_limit="legacy"` for comparisons with earlier
+versions. See [lift and propulsion limits](docs/lift.md) for the equations,
+fallback behavior and configuration limits.
+
+The [A320 cruise envelope notebook](examples/cruise_envelope.ipynb) shows why
+the two formulations disagree at FL380. It plots the lift and thrust limits
+separately and compares optimized cruise altitude and fuel at six masses.
+
 ### Physical validation and initialization
 
 Single-aircraft `CompleteFlight`, `Cruise`, `Climb`, and `Descent` validate their
 configured physical inequalities on 161 samples per interval. Missed peaks add
-constraints followed by at most two repair solves. The default therefore permits
-one initial solve and at most two repairs. Check `result.success` or `opt.success`:
-an exhausted repair budget reports failure even if IPOPT itself converged.
+constraints followed by up to two repair solves by default. Variable-time
+complete flights with the maneuver limit and no step climbs allow three.
+Check `result.success` or `opt.success`. An exhausted repair budget reports
+failure even if IPOPT itself converged.
 `return_failed=True` returns a diagnostic trajectory without changing that status.
 
 ```python
@@ -240,10 +254,9 @@ result = opt.trajectory(physical_validation=checks, result_object=True)
 ```
 
 Force residuals are normalized by available thrust. BADA4 fuel-domain residuals
-retain kg/s units. Acceptance tolerance is `1e-7` in each reported unit; repair
-adds a `1e-4` dimensionless force buffer, never a kg/s fuel buffer. Climb preserves
-its interval-average acceleration/energy model. Ordinary Cruise retains its
-existing force guards; it does not silently acquire the step-cruise energy guard.
+retain kg/s units. Acceptance tolerance is `1e-7` in each reported unit. Repair
+adds a `1e-4` buffer to dimensionless rows only. Climb preserves its
+interval-average acceleration and energy model.
 Finite sampling is not a continuous-path certificate. The coupled `MultiAircraft`
 solver is outside this single-aircraft audit controller. Explicit
 `physical_validation=False` disables validation and is recorded as disabled.

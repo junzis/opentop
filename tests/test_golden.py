@@ -19,7 +19,9 @@ def test_complete_flight_golden_objective_within_1pct():
     with GOLDEN.open() as f:
         record = json.load(f)
 
-    opt = top.CompleteFlight(record["aircraft"], "EHAM", "LGAV", m0=record["m0"])
+    opt = top.CompleteFlight(
+        record["aircraft"], "EHAM", "LGAV", m0=record["m0"], lift_limit="legacy"
+    )
     opt.setup(**record["setup"])
     df = opt.trajectory(
         objective=record["objective_spec"], **record["trajectory_kwargs"]

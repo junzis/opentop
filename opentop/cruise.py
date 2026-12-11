@@ -12,8 +12,9 @@ import numpy as np
 import pandas as pd
 
 from ._continuous_step import ContinuousStepClimb, step_timestep_defaults
+from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
-from ._physical_constraints import energy_row
+from ._physical_constraints import cruise_energy_row
 from ._step_climb import (
     SparseAscent,
     StepClimbOptions,
@@ -50,6 +51,8 @@ class Cruise(Base):
         payload: float | None = None,
         fuel_model: FuelFlowOverride | None = None,
         mach_value: float | None = None,
+        lift_limit: LiftOption = "auto",
+        thrust_fraction: float = 0.95,
     ) -> None:
         super().__init__(
             actype,
@@ -63,8 +66,11 @@ class Cruise(Base):
             bada_path=bada_path,
             payload=payload,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
 
+        self._clean_cruise_only = h_min is None or h_min >= 4000 * ft
         self.fix_mach = False
         self.fix_alt = False
         self.fix_track = False
@@ -169,6 +175,7 @@ class Cruise(Base):
         if h_min > h_max:
             raise ValueError("h_min must not exceed h_max")
 
+        self._clean_cruise_only = h_min >= 4000 * ft
         psi = self._compute_bearing_psi()
 
         # Initial conditions - Lower upper bounds
@@ -351,15 +358,19 @@ class Cruise(Base):
             drag = self._constrain_clean_performance(
                 opti, state[3], tas, alt, thrust_max
             )
-            if step_options is not None:
-                energy_row(
-                    thrust_max,
-                    drag,
-                    v,
-                    state[3],
-                    control[1],
-                    buffer=getattr(self, "_physical_path_buffer", 0.0),
-                ).constrain(opti)
+            energy = cruise_energy_row(
+                self,
+                transcription.physical_contract,
+                thrust_max,
+                drag,
+                v,
+                state[3],
+                alt,
+                control[1],
+                buffer=getattr(self, "_physical_path_buffer", 0.0),
+            )
+            if energy is not None:
+                energy.constrain(opti)
 
         # ts and dt consistency
         for k in range(self.nodes):

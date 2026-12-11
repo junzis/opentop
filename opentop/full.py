@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from ._continuous_step import ContinuousStepClimb, step_timestep_defaults
+from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
 from ._physical_constraints import energy_row
 from ._step_climb import (
@@ -45,6 +46,9 @@ class CompleteFlight(Base):
         bada_path: str | None = None,
         payload: float | None = None,
         fuel_model: FuelFlowOverride | None = None,
+        *,
+        lift_limit: LiftOption = "auto",
+        thrust_fraction: float = 0.95,
     ) -> None:
         super().__init__(
             actype,
@@ -58,6 +62,8 @@ class CompleteFlight(Base):
             bada_path=bada_path,
             payload=payload,
             fuel_model=fuel_model,
+            lift_limit=lift_limit,
+            thrust_fraction=thrust_fraction,
         )
 
     def init_conditions(self, **kwargs: Any) -> None:
@@ -298,11 +304,12 @@ class CompleteFlight(Base):
             path_constraint_points: Additional (zero-based interval, local time
                 fraction in [0, 1]) pairs for force and energy constraints.
                 Use points from an independent path audit to constrain missed
-                peaks without changing the dynamics mesh. Default None keeps
-                boundary and collocation checks. Finite sampling does not
+                peaks without changing the dynamics mesh. AeroX with the
+                maneuver limit also checks quarter points. Finite sampling does not
                 guarantee feasibility everywhere between the checked points.
             physical_validation: Audit the configured physical constraints at
-                161 points per interval and repair at most twice by default.
+                161 points per interval. Allow two repairs by default, or three
+                for variable-time ordinary flights with the maneuver limit.
                 False explicitly disables this audit. Failure is returned only
                 as a diagnostic frame when return_failed=True.
             step_climb: Optimize optional continuous cruise-climb pulses with
@@ -354,6 +361,17 @@ class CompleteFlight(Base):
         waypoints, waypoint_node_indices = self._filter_waypoints(
             waypoints, waypoint_node_indices, waypoint_min_spacing_m
         )
+        if variable_timestep is None:
+            variable_timestep = waypoints is not None
+        if (
+            physical_validation is True
+            and self.lift_limit is not None
+            and variable_timestep
+            and step_options is None
+        ):
+            # Reallocation of time can move the binding power peak to a
+            # different interval after the original one has been repaired.
+            physical_validation = PhysicalValidationOptions(max_repairs=3)
         _kwargs = {
             "initial_guess": initial_guess,
             "physical_validation": physical_validation,
@@ -365,9 +383,7 @@ class CompleteFlight(Base):
             "waypoints": waypoints,
             "waypoint_tolerance_m": waypoint_tolerance_m,
             "waypoint_node_indices": waypoint_node_indices,
-            "variable_timestep": waypoints is not None
-            if variable_timestep is None
-            else variable_timestep,
+            "variable_timestep": variable_timestep,
             "dt_min": dt_min,
             "dt_max": dt_max,
         }
@@ -438,6 +454,16 @@ class CompleteFlight(Base):
 
         # Force and energy constraints
         performance_points = list(path_constraint_points or ())
+        if (
+            self.lift_limit is not None
+            and self.performance_model == "aerox"
+            and step_options is None
+        ):
+            # Resolve interior climb-power peaks before optimizing near the
+            # tropopause. The default Legendre grid already has a midpoint.
+            performance_points.extend(
+                (k, tau) for k in range(self.nodes) for tau in (0.25, 0.75)
+            )
         if step_options is not None:
             performance_points.extend(
                 (k, tau) for k in range(self.nodes) for tau in (0.25, 0.5, 0.75)

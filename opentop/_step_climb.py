@@ -8,10 +8,11 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 import casadi as ca
-import openap.casadi as oc
-from openap.aero import fpm, ft, kts
+from openap.aero import fpm
 
 import numpy as np
+
+from ._physical_constraints import physical_rows
 
 if TYPE_CHECKING:
     from ._transcription import AircraftTranscription
@@ -571,22 +572,9 @@ def refine_performance(optimizer: Any, solution: Any, **kwargs: Any):
     transcription = optimizer._last_transcription
     opti = transcription.opti
     state, control = ca.MX.sym("audit_state", 5), ca.MX.sym("audit_control", 3)
-    speed = oc.aero.mach2tas(control[0], state[2], dT=optimizer.dT)
-    tas, altitude = speed / kts, state[2] / ft
-    thrust = optimizer._thrust_climb(tas, altitude)
-    drag = optimizer.drag.clean(state[3], tas, altitude, dT=optimizer.dT)
-    lift_drag = optimizer._lift_margin_drag(state[3], tas, altitude)
-    margin_list = [
-        0.95 * thrust - drag,
-        0.9 * thrust - lift_drag,
-        (thrust - drag) - state[3] * oc.aero.g0 * control[1] / speed,
-    ]
-    margins = ca.vertcat(*margin_list) / ca.fmax(1, thrust)
-    if optimizer.performance_model == "bada4":
-        derivative, _ = optimizer.func_dynamics(state, control, 1.0)
-        margins = ca.vertcat(
-            margins, -derivative[3] - optimizer.BADA4_MIN_FUELFLOW_KG_S
-        )
+    phase = transcription.physical_contract
+    rows = physical_rows(optimizer, state, control, phase=phase)
+    margins = ca.vertcat(*(row.audit_residual for row in rows))
     evaluate = ca.Function("step_path_audit", [state, control], [margins])
     points = [
         (k, float(tau))
@@ -620,18 +608,8 @@ def refine_performance(optimizer: Any, solution: Any, **kwargs: Any):
                         violating.add(points[k * 81 + neighbor])
         for k, tau in sorted(violating):
             x, u = transcription.state_at(k, tau), transcription.control_at(k, tau)
-            speed = oc.aero.mach2tas(u[0], x[2], dT=optimizer.dT)
-            tas, altitude = speed / kts, x[2] / ft
-            thrust = optimizer._thrust_climb(tas, altitude)
-            drag = optimizer._constrain_clean_performance(
-                opti, x[3], tas, altitude, thrust
-            )
-            opti.subject_to((thrust - drag) * speed - x[3] * oc.aero.g0 * u[1] >= 0)
-            if optimizer.performance_model == "bada4":
-                derivative, _ = optimizer.func_dynamics(
-                    x, u, transcription.interval_dts[k]
-                )
-                optimizer._constrain_performance_model_domain(derivative)
+            for row in physical_rows(optimizer, x, u, phase=phase):
+                row.constrain(opti)
         added += len(violating)
         opti.set_initial(opti.x, solution.value(opti.x))
         started = perf_counter()
