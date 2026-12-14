@@ -23,7 +23,7 @@ class StepClimbOptions:
     """Optional cruise-climb pulses with optimized rates and switching times.
 
     The default continuous method minimizes fuel with up to ``max_steps``
-    optional pulses (currently capped at three by the basis). Each pulse has
+    optional pulses (default three, subject to mesh and timing limits). Each has
     a constant-rate hold and acceleration-limited entry/exit ramps. Its rate
     may be zero; there is no minimum climb rate or preference penalty.
     Level blocks last at least ``min_level_duration_s``. Inactive slots still

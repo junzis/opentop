@@ -191,13 +191,13 @@ The optimizer chooses pulse rates, interval durations, and continuous altitudes
 in one smooth NLP. Rates range from zero to 1,500 ft/min: there is no mandatory
 500 ft/min rate, minimum step height, or climb penalty. Zero amplitude removes
 a pulse. The mesh and initialization choose a basis of up to three optional
-pulses; this is not a global search over every step count or node allocation.
+pulses by default. This is not a global search over every step count or node allocation.
 Inactive slots still reserve ramp and dwell intervals. Flight levels are not
 rounded to ATC allocations. Initial climb and final descent keep their original
 phase constraints.
 
-`StepClimbOptions` controls the maximum rate, maximum number of slots (the basis
-currently supports at most three), level dwell (default 300 s), and ramp duration
+`StepClimbOptions` controls the maximum rate, maximum number of slots (subject
+to available cruise intervals and time), level dwell (default 300 s), and ramp duration
 (default at most 300 s). Acceleration remains limited to 5 ft/min/s. If no pulse
 fits, the basis is level-only. Continuous steps require variable timesteps;
 explicit `variable_timestep=False` raises an error. Default interval bounds adapt
@@ -211,6 +211,33 @@ continuous method. `step_climb_stats` records solve attempts, and
 `step_climb_diagnostics` reports amplitudes, level/ramp durations, shape checks,
 physical audits, and total solve count. `opt.stats` retains the final solve's
 iteration count; validation diagnostics separately aggregate all attempts.
+
+### Estimate the number of climbs from a reference flight
+
+```python
+flight = opentop.CompleteFlight("A320", "EHAM", "LGAV", m0=70_000)
+flight.setup(nodes=40)
+plan = opentop.optimize_step_climbs(flight, spacing_ft=2000)
+if plan.success:
+    print(plan.gain_ft, plan.estimated_steps, plan.capacity, plan.active_steps)
+    print(plan.constrained.fuel)
+```
+
+This optional two-stage method first minimizes fuel without step constraints.
+It divides the altitude gain from top of climb to top of descent by the
+spacing and rounds to the nearest nonnegative integer (half up). For
+`Cruise`, the endpoints are cruise entry and exit. The reference trajectory
+initializes a second optimization with that many optional climbs. A zero
+estimate requests level cruise. Spacing sets the count estimate only. The
+solver still chooses continuous altitudes, rates and timing.
+
+Each climb needs three intervals plus level flight between climbs and at
+both ends. With M cruise intervals at most floor((M − 1) / 4) climbs fit.
+Time bounds can reduce the capacity further. A zero rate leaves a slot unused.
+The estimate is a heuristic and does not search neighboring counts.
+A failed reference leaves `plan.constrained` unset. Check `plan.success`
+before using the final result. Both stages use the same supplied flight
+constraints. A supplied initial guess applies to the reference only.
 
 The previous sparse-ascent candidate search remains available explicitly:
 

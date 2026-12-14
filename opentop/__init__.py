@@ -4,6 +4,7 @@ from . import rad, tools, vis
 from ._lift import LiftLimit
 from ._path_validation import PhysicalValidationOptions
 from ._step_climb import StepClimbOptions
+from ._two_stage import StepClimbPlan, optimize_step_climbs
 from .aerox import AeroXFuelFlow
 from .base import Base
 from .climb import Climb
@@ -54,7 +55,9 @@ __all__ = [
     "RouteSelectionConfig",
     "SeparationConfig",
     "StepClimbOptions",
+    "StepClimbPlan",
     "optimize_routes",
+    "optimize_step_climbs",
     "rad",
     "tools",
     "vis",

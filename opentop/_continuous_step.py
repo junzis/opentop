@@ -27,7 +27,7 @@ def step_timestep_defaults(optimizer, dt_min, dt_max, *, method="continuous"):
 
 def pulse_pattern(first, last, capacity=None):
     intervals = last - first
-    maximum = min(3, max(0, (intervals - 1) // 4))
+    maximum = max(0, (intervals - 1) // 4)
     capacity = maximum if capacity is None else capacity
     if not 0 <= capacity <= maximum:
         raise ValueError("step-climb pulse capacity exceeds the cruise mesh")
@@ -67,7 +67,7 @@ def allocate_levels(levels, remaining, minimum_dt, maximum_dt, dwell):
 def select_capacity(
     first, last, duration, minimum_ramp_s=100.0, *, options, dt_min, dt_max
 ) -> tuple[int, dict[str, Any]]:
-    mesh = min(options.max_steps, 3, max(0, (last - first - 1) // 4))
+    mesh = min(options.max_steps, max(0, (last - first - 1) // 4))
     if dt_min > options.max_transition_duration_s:
         mesh = 0
     for count in range(mesh, -1, -1):
@@ -175,7 +175,7 @@ class ContinuousStepClimb:
                     last,
                     pulse_pattern,
                     capacity,
-                    maximum_capacity=min(options.max_steps, 3)
+                    maximum_capacity=options.max_steps
                     if dt_min <= options.max_transition_duration_s
                     else 0,
                     seed_amplitude_fpm=amplitude,
