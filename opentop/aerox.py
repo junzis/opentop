@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from inspect import signature
 from types import SimpleNamespace
 from typing import Any
 
@@ -82,17 +84,34 @@ class AeroXFuelFlow:
         mass, tas, alt, vs, dT = inputs = [
             ca.MX.sym(name) for name in ("mass", "tas", "alt", "vs", "dT")
         ]
-        speed, mach, ln_delta, ln_theta = _flight_condition(tas, alt, dT, ax)
-        log_flow, _, _ = self.fuel.log_flow_parts(
-            mach,
-            ln_delta,
-            ca.log(mass),
-            vs * ax.fpm / speed,
-            0,
-            ln_theta,
-            xp=_CASADI,  # type: ignore[arg-type]  # AeroX accepts array namespaces.
-        )
-        self.function = ca.Function("aerox_enroute", inputs, [ca.exp(log_flow)])
+        # AeroX accepts symbolic arguments despite its numeric defaults.
+        fuel_flow: Callable[..., Any] = self.fuel.fuel_flow
+        parameters = signature(fuel_flow).parameters
+        if {"tas", "smooth", "xp"} <= parameters.keys():
+            # AeroX 0.11+ smooths both the Mach and Reynolds conversions.
+            flow = fuel_flow(
+                tas=tas * ax.kts,
+                h=alt * ax.ft,
+                mass=mass,
+                vs=vs * ax.fpm,
+                dT=dT,
+                smooth=True,
+                xp=_CASADI,
+            )
+        else:
+            # AeroX 0.9 and 0.10 expose only the log-space symbolic API.
+            speed, mach, ln_delta, ln_theta = _flight_condition(tas, alt, dT, ax)
+            log_flow, _, _ = self.fuel.log_flow_parts(
+                mach,
+                ln_delta,
+                ca.log(mass),
+                vs * ax.fpm / speed,
+                0,
+                ln_theta,
+                xp=_CASADI,  # type: ignore[arg-type]
+            )
+            flow = ca.exp(log_flow)
+        self.function = ca.Function("aerox_enroute", inputs, [flow])
 
     def enroute(
         self, mass: Any, tas: Any, alt: Any, vs: Any = 0, *, dT: Any = 0

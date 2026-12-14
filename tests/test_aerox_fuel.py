@@ -1,4 +1,5 @@
 from importlib.util import find_spec
+from inspect import signature
 
 import casadi as ca
 import pytest
@@ -62,6 +63,28 @@ def test_physical_derivatives(fuel, symbol):
         minus = numpy_flow(reference, point[:, None] - np.diag(steps))
         fd = (plus - minus) / (2 * steps)
         np.testing.assert_allclose(np.asarray(gradient(point)).ravel(), fd, rtol=1e-5)
+
+
+def test_tropopause_fuel_and_derivatives(fuel):
+    if "smooth" not in signature(fuel.fuel.fuel_flow).parameters:
+        pytest.skip("Requires the smooth fuel API in AeroX 0.11")
+    h = ca.MX.sym("h")
+    flow = fuel.enroute(65000, 230 / aero.kts, h / aero.ft, 1 / aero.fpm, dT=5)
+    slope = ca.jacobian(flow, h)
+    evaluate = ca.Function(
+        "profile", [h], [flow, slope, ca.jacobian(slope, h)]
+    ).expand()
+
+    for altitude in (10999.0, 11000.0, 11001.0):
+        value, gradient, curvature = map(float, evaluate(altitude))
+        expected = fuel.fuel.fuel_flow(
+            tas=230, h=altitude, mass=65000, vs=1, dT=5, smooth=True
+        )
+        assert value == pytest.approx(expected, rel=1e-12)
+        for offset in (-1e-4, 1e-4):
+            _, nearby_gradient, nearby_curvature = evaluate(altitude + offset)
+            assert float(nearby_gradient) == pytest.approx(gradient, abs=2e-9)
+            assert float(nearby_curvature) == pytest.approx(curvature, abs=2e-9)
 
 
 def test_calibration_and_options():

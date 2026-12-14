@@ -73,13 +73,19 @@ flow = optimizer.fuelflow.enroute(mass=66159, tas=448, alt=32000)  # 0.7172 kg/s
 airspeed in knots, pressure altitude in ft, vertical speed in ft/min and ISA
 temperature offset in K. Vertical speed and temperature offset default to zero.
 Numeric inputs broadcast, and CasADi inputs use the same expression as the
-optimizer. AeroX fuel assumes zero along-path acceleration. OpenTOP uses the
+optimizer. AeroX fuel assumes zero along-path acceleration. With AeroX 0.11
+or newer, OpenTOP converts the inputs to SI and calls `fuel_flow` with
+explicit `tas` and `smooth=True`. This smooths the fuel model's temperature
+and Reynolds number transition within one metre of 11,000 m. AeroX 0.9
+and 0.10 use the original `log_flow_parts` expression.
+
+OpenTOP uses the
 same AeroX geometry and ISA Reynolds-number convention for clean drag.
 Only the legacy lift calculation evaluates drag at 1.25 times the level-flight
-lift coefficient. AeroX 0.9 supplies maximum cruise thrust for
+lift coefficient. AeroX supplies maximum cruise thrust for
 ordinary cruise and descent, and maximum climb thrust for climb, step-climb
 and complete-flight optimization. OpenAP supplies emissions, aircraft limits and
-WRAP kinematics. See the [AeroX thrust ratings and their limits](https://github.com/open-aviation/aerox/blob/v0.9/docs/thrust.md).
+WRAP kinematics. See the [AeroX thrust ratings and their limits](https://github.com/open-aviation/aerox/blob/v0.11/docs/thrust.md).
 
 ### Clean lift and propulsion limits
 
@@ -102,7 +108,7 @@ different Mach numbers for the same trajectory state.
 
 ### AeroX coverage
 
-AeroX 0.9 has 20 fuel calibrations across 16 types. The supported types are
+AeroX 0.11 has 20 fuel calibrations across 16 types. The supported types are
 A319, A320, A321, A20N, A21N, A332, A333, A359, B737, B738, B739, B744,
 B772, B77W, B789 and B78X.
 `aerox.models.available_fuel_models()` lists the installed type and engine-family
@@ -126,7 +132,7 @@ thrust-specific fuel consumption to cruise measurements. This gives limited evid
 for idle, speed-brake use and configuration changes. On ten-second samples
 above 10,000 ft from two A320 CFM56-5B aircraft, AeroX reports mean absolute
 percentage errors of 1.98% in climb, 2.13% in cruise and 42.96% in descent.
-See the [AeroX 0.9 fuel model and evaluation](https://github.com/open-aviation/aerox/blob/v0.9/docs/fuel.md).
+See the [AeroX 0.11 fuel model and evaluation](https://github.com/open-aviation/aerox/blob/v0.11/docs/fuel.md).
 
 ## Loading and initialization
 

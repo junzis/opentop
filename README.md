@@ -601,8 +601,10 @@ cruise = top.Cruise(
 result = cruise.trajectory(objective="fuel", result_object=True)
 ```
 
-AeroX 0.9 supplies geometry-based clean drag, total fuel flow in kg/s
+AeroX supplies geometry-based clean drag, total fuel flow in kg/s
 and engine-specific maximum climb and cruise thrust in newtons.
+With AeroX 0.11 or newer, fuel flow uses a smooth ISA transition within
+one metre of 11,000 m. AeroX 0.9 and 0.10 retain the original transition.
 The fuel calibration uses cruise fuel burn and has limited accuracy in
 descent. See the [API guide](docs/api-guide.md#aerox-performance-model)
 for input units, supported aircraft and engine selection.
