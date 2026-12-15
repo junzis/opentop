@@ -12,7 +12,11 @@ from openap.aero import fpm, ft, kts
 import numpy as np
 import pandas as pd
 
-from ._continuous_step import ContinuousStepClimb, step_timestep_defaults
+from ._continuous_step import (
+    ContinuousStepClimb,
+    compare_step_counts,
+    step_timestep_defaults,
+)
 from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
 from ._physical_constraints import energy_row
@@ -236,6 +240,7 @@ class CompleteFlight(Base):
             return 0.08
         return 0.2
 
+    @compare_step_counts
     def trajectory(
         self,
         objective: str | Callable = "fuel",
@@ -246,6 +251,7 @@ class CompleteFlight(Base):
         initial_guess: pd.DataFrame | None = None,
         initialization: str | None = None,
         remove_cruise: bool = False,
+        monotone_cruise: bool = False,
         interpolant: Any = None,
         n_dim: int | None = None,
         time_dependent: bool = False,
@@ -275,6 +281,7 @@ class CompleteFlight(Base):
                 ceiling applies.
             return_failed: Return result even if optimization fails.
             initial_guess: DataFrame to use as initial guess.
+            monotone_cruise: Disallow descent in the allocated cruise intervals.
             remove_cruise: Unused for complete flight (accepted for API symmetry).
             interpolant: CasADi grid-cost interpolant (optional).
             n_dim: Interpolant input dimension (3 or 4). Auto-detected
@@ -312,13 +319,10 @@ class CompleteFlight(Base):
                 for variable-time ordinary flights with the maneuver limit.
                 False explicitly disables this audit. Failure is returned only
                 as a diagnostic frame when return_failed=True.
-            step_climb: Optimize optional continuous cruise-climb pulses with
-                no minimum climb rate or penalty. Rates, timing, and altitudes
-                are free; level dwells and ramp durations remain constrained.
-                Initial climb and final descent keep their phase constraints.
-                Uses variable timesteps with route/mesh-aware default bounds.
-                One solve plus at most two physical repairs is the default;
-                there is no global-optimality guarantee. Explicit legacy
+            step_climb: Compare level cruise and feasible climb counts.
+                Active climbs sustain at least 500 ft/min between ramps.
+                Each count uses variable timesteps, a fuel solve and optional
+                physical repairs. No global optimum is guaranteed. Legacy
                 StepClimbOptions retain the older candidate search.
                 Requires objective="fuel". Default False.
             initialization: None keeps the legacy ordinary-flight seed and
@@ -411,7 +415,9 @@ class CompleteFlight(Base):
         X, U = self._build_opti(objective, ts_final_guess=7200, **_kwargs)
         opti = self._opti
         self._last_transcription.physical_contract = "full"
-        if step_options is not None and step_options.method == "continuous":
+        if (monotone_cruise and isinstance(objective, str) and objective == "fuel") or (
+            step_options is not None and step_options.method == "continuous"
+        ):
             self._auto_expand = (
                 self.performance_model == "openap"
                 and (self.wind is None or self._auto_expand)
@@ -438,7 +444,11 @@ class CompleteFlight(Base):
                 # Keep the allocated cruise mesh approximately level while using
                 # the model-specific band needed for short-route feasibility.
                 opti.subject_to(
-                    opti.bounded(-cruise_vs_limit, U[k][1], cruise_vs_limit)  # type: ignore[arg-type]  # CasADi stubs wrong
+                    opti.bounded(
+                        0 if monotone_cruise else -cruise_vs_limit,
+                        U[k][1],
+                        cruise_vs_limit,
+                    )  # type: ignore[arg-type]  # CasADi stubs wrong
                 )
                 # A RAD ceiling below FL150 takes priority over the default floor.
                 cruise_floor = 15000 * ft if self.x_ub[2] >= 15000 * ft else 100 * ft

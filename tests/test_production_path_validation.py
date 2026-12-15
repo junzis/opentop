@@ -173,10 +173,10 @@ def test_step_mesh_defaults_and_level_only_basis():
 
 
 def test_continuous_options_and_explicit_legacy_contract():
-    assert top.StepClimbOptions().min_climb_rate_fpm == 0
+    assert top.StepClimbOptions().min_climb_rate_fpm == 500
     assert top.StepClimbOptions().penalty_weight == 0
-    with pytest.raises(ValueError, match="legacy"):
-        top.StepClimbOptions(min_climb_rate_fpm=500)
+    with pytest.raises(ValueError, match="at least 500"):
+        top.StepClimbOptions(min_climb_rate_fpm=499)
     old = top.StepClimbOptions(
         method="legacy", min_climb_rate_fpm=500, penalty_weight=0.01
     )
@@ -220,7 +220,7 @@ def test_posthoc_rejection_remains_failed_with_diagnostic_frame(
 def test_ramp_bounds_can_select_zero_capacity_without_overriding_limits():
     from opentop._continuous_step import select_capacity
 
-    options = top.StepClimbOptions(max_climb_rate_fpm=25)
+    options = top.StepClimbOptions()
     count, info = select_capacity(0, 20, 12000, options=options, dt_min=400, dt_max=900)
     assert count == 0 and info["mesh_capacity"] == 0
 

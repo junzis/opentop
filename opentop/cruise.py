@@ -11,7 +11,11 @@ from openap.aero import fpm, ft, kts
 import numpy as np
 import pandas as pd
 
-from ._continuous_step import ContinuousStepClimb, step_timestep_defaults
+from ._continuous_step import (
+    ContinuousStepClimb,
+    compare_step_counts,
+    step_timestep_defaults,
+)
 from ._lift import LiftOption
 from ._path_validation import PhysicalValidationOptions
 from ._physical_constraints import cruise_energy_row
@@ -442,6 +446,7 @@ class Cruise(Base):
 
         return transcription
 
+    @compare_step_counts
     def trajectory(
         self,
         objective: str | Callable = "fuel",
@@ -509,13 +514,10 @@ class Cruise(Base):
                 161 points per interval and repair at most twice by default.
                 False explicitly disables this audit. Failure is returned only
                 as a diagnostic frame when return_failed=True.
-            step_climb: Optimize optional continuous cruise-climb pulses with
-                no minimum climb rate or penalty. Rates, timing, and altitudes
-                are free; level dwells and ramp durations remain constrained.
-                Initial climb and final descent keep their phase constraints.
-                Uses variable timesteps with route/mesh-aware default bounds.
-                One solve plus at most two physical repairs is the default;
-                there is no global-optimality guarantee. Explicit legacy
+            step_climb: Compare level cruise and feasible climb counts.
+                Active climbs sustain at least 500 ft/min between ramps.
+                Each count uses variable timesteps, a fuel solve and optional
+                physical repairs. No global optimum is guaranteed. Legacy
                 StepClimbOptions retain the older candidate search.
                 Requires objective="fuel". Default False.
 

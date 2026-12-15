@@ -23,21 +23,18 @@ class StepClimbOptions:
     """Optional cruise-climb pulses with optimized rates and switching times.
 
     The default continuous method minimizes fuel with up to ``max_steps``
-    optional pulses (default three, subject to mesh and timing limits). Each has
-    a constant-rate hold and acceleration-limited entry/exit ramps. Its rate
-    may be zero; there is no minimum climb rate or preference penalty.
-    Level blocks last at least ``min_level_duration_s``. Inactive slots still
-    reserve their ramp and dwell intervals. This is a local smooth NLP, not
-    a global search over step counts or mesh allocations.
+    climbs (default three, subject to mesh and timing limits). It compares
+    feasible counts including level cruise. Each active climb has a sustained
+    rate of at least 500 ft/min with acceleration-limited ramps to and from
+    zero. The minimum applies only to the sustained part. Level segments last
+    at least ``min_level_duration_s``. Each count uses a local fuel optimization.
 
     ``method="legacy"`` retains sparse-ascent discovery and candidate search.
-    It requires an explicit positive ``min_climb_rate_fpm``; for the former
-    policy also set ``penalty_weight=0.01``. ``activation_rate_fpm`` applies
-    only to that method. Both methods support the built-in fuel objective.
+    Only that method uses ``activation_rate_fpm`` and supports a penalty.
     """
 
     penalty_weight: float = 0.0
-    min_climb_rate_fpm: float = 0.0
+    min_climb_rate_fpm: float = 500.0
     max_climb_rate_fpm: float = 1500.0
     activation_rate_fpm: float = 30.0
     min_level_duration_s: float = 300.0
@@ -70,18 +67,10 @@ class StepClimbOptions:
             )
             if not isfinite(value) or not lower_ok:
                 raise ValueError(f"step-climb {name} must be finite and positive")
-        if self.method == "continuous" and (
-            self.min_climb_rate_fpm or self.penalty_weight
-        ):
-            raise ValueError(
-                "continuous step-climb uses no minimum rate or penalty; "
-                "use method='legacy' for those options"
-            )
-        if self.method == "legacy" and self.min_climb_rate_fpm <= 0:
-            raise ValueError(
-                "legacy step-climb requires an explicit positive "
-                "min_climb_rate_fpm (for example 500)"
-            )
+        if self.min_climb_rate_fpm < 500:
+            raise ValueError("step-climb sustained rate must be at least 500 ft/min")
+        if self.method == "continuous" and self.penalty_weight:
+            raise ValueError("step-climb penalty requires method='legacy'")
         if (
             self.method == "legacy"
             and self.activation_rate_fpm >= self.max_climb_rate_fpm

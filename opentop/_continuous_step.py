@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import wraps
 from time import perf_counter
-from typing import Any
+from typing import Any, Callable, TypeVar, cast
 
 import casadi as ca
 from openap.aero import fpm, ft
@@ -12,6 +13,87 @@ from openap.aero import fpm, ft
 import numpy as np
 
 from ._path_validation import RejectedPhysicalSolution
+from ._step_climb import StepClimbOptions, resolve_step_climb
+
+_Trajectory = TypeVar("_Trajectory", bound=Callable[..., Any])
+
+
+@dataclass(frozen=True, slots=True)
+class LevelSearch(StepClimbOptions):
+    """Sequences in feet, ordered by decreasing climb count."""
+
+    sequences: tuple[tuple[int, ...], ...] = ()
+
+
+class _InsufficientIntervals(Exception):
+    """A complete sequence cannot fit the allocated cruise mesh."""
+
+
+def compare_step_counts(trajectory: _Trajectory) -> _Trajectory:
+    """Solve separate smooth problems for level flight and active climbs.
+
+    A single continuous rate bound cannot represent {0} union [500, max].
+    Keep the complete winning formulation, since the mesh and audit constraints
+    differ across candidates. Each phase rebuilds its Opti object on every call.
+    """
+
+    @wraps(trajectory)
+    def search(optimizer, *args, **kwargs):
+        options = resolve_step_climb(kwargs.get("step_climb", False))
+        if options is None or options.method != "continuous":
+            return trajectory(optimizer, *args, **kwargs)
+
+        started = perf_counter()
+        requested = options.max_steps
+        result = None
+        candidates = []
+        best = None
+        sequences = (
+            list(reversed(options.sequences))
+            if isinstance(options, LevelSearch)
+            else []
+        )
+        while sequences or (not isinstance(options, LevelSearch) and requested >= 0):
+            if sequences:
+                levels = sequences.pop()
+                kwargs["step_climb"] = replace(
+                    options, max_steps=len(levels) - 1, sequences=(levels,)
+                )
+            else:
+                levels = ()
+                kwargs["step_climb"] = replace(options, max_steps=requested)
+            try:
+                result = trajectory(optimizer, *args, **kwargs)
+            except _InsufficientIntervals:
+                continue
+            diagnostics = optimizer.step_climb_diagnostics
+            count = diagnostics["capacity"]
+            score = float(optimizer.objective_value) if optimizer.success else None
+            candidates.append(
+                dict(
+                    count=count,
+                    levels_ft=levels,
+                    fuel_kg=score,
+                    solves=diagnostics["solves"],
+                    status=optimizer.stats["return_status"],
+                )
+            )
+            if score is not None and (best is None or score < best[0]):
+                best = (score, result, vars(optimizer).copy())
+            requested = count - 1
+
+        if best is not None:
+            _, result, state = best
+            vars(optimizer).update(state)
+        optimizer.step_climb_diagnostics.update(
+            capacity=candidates[0]["count"],
+            candidates=candidates,
+            solves=sum(c["solves"] for c in candidates),
+            search_seconds=perf_counter() - started,
+        )
+        return result
+
+    return cast(_Trajectory, search)
 
 
 def step_timestep_defaults(optimizer, dt_min, dt_max, *, method="continuous"):
@@ -68,7 +150,7 @@ def select_capacity(
     first, last, duration, minimum_ramp_s=100.0, *, options, dt_min, dt_max
 ) -> tuple[int, dict[str, Any]]:
     mesh = min(options.max_steps, max(0, (last - first - 1) // 4))
-    if dt_min > options.max_transition_duration_s:
+    if max(dt_min, minimum_ramp_s) > min(dt_max, options.max_transition_duration_s):
         mesh = 0
     for count in range(mesh, -1, -1):
         levels, _ = pulse_pattern(first, last, count)
@@ -125,21 +207,8 @@ class ContinuousStepClimb:
             dt_min=tr.objective_kwargs.get("dt_min"),
             dt_max=tr.objective_kwargs.get("dt_max"),
         )
-        amplitude = min(
-            500.0,
-            options.max_climb_rate_fpm,
-            min(dt_max, options.max_transition_duration_s)
-            * optimizer.MAX_VERTICAL_ACCELERATION
-            / fpm,
-        )
+        amplitude = options.min_climb_rate_fpm
         ramp = max(dt_min, amplitude * fpm / optimizer.MAX_VERTICAL_ACCELERATION)
-        if ramp > options.max_transition_duration_s:
-            amplitude = (
-                options.max_transition_duration_s
-                * optimizer.MAX_VERTICAL_ACCELERATION
-                / fpm
-            )
-            ramp = max(dt_min, options.max_transition_duration_s)
 
         def capacity(a, b, duration, minimum_ramp_s=ramp):
             return select_capacity(
@@ -176,7 +245,7 @@ class ContinuousStepClimb:
                     pulse_pattern,
                     capacity,
                     maximum_capacity=options.max_steps
-                    if dt_min <= options.max_transition_duration_s
+                    if ramp <= min(dt_max, options.max_transition_duration_s)
                     else 0,
                     seed_amplitude_fpm=amplitude,
                     dt_min=dt_min,
@@ -190,9 +259,20 @@ class ContinuousStepClimb:
             except ValueError as exc:
                 info["coherent_seed_fallback"] = str(exc)
         levels, pulses = pulse_pattern(first, last, count)
+        if isinstance(options, LevelSearch):
+            targets = options.sequences[0]
+            if count != len(targets) - 1:
+                raise _InsufficientIntervals
+            # One equality per plateau. Zero vertical rates enforce the rest.
+            for block, height in zip(levels, targets, strict=True):
+                opti.subject_to(tr.X[block[0]][2] == height * ft)
         amplitudes = opti.variable(count) if count else None
         if count:
-            opti.subject_to(opti.bounded(0, amplitudes, options.max_climb_rate_fpm))
+            opti.subject_to(
+                opti.bounded(
+                    options.min_climb_rate_fpm, amplitudes, options.max_climb_rate_fpm
+                )
+            )
             opti.set_initial(amplitudes, amplitude)
         active = {
             node: j for j, (_, hold, down) in enumerate(pulses) for node in (hold, down)
@@ -278,7 +358,7 @@ class ContinuousStepClimb:
                 opti.set_initial(
                     amplitudes,
                     [
-                        np.clip(U[1, hold] / fpm, 0, options.max_climb_rate_fpm)
+                        np.clip(U[1, hold] / fpm, amplitude, options.max_climb_rate_fpm)
                         for _, hold, _ in pulses
                     ],
                 )
@@ -317,6 +397,11 @@ class ContinuousStepClimb:
                 max(abs(rates[hold] - a), abs(rates[down] - a)) <= 0.01
                 for a, (_, hold, down) in zip(values, self.pulses)
             ),
+            sustained_rate=all(
+                min(a, rates[hold], rates[down])
+                >= self.options.min_climb_rate_fpm - 0.01
+                for a, (_, hold, down) in zip(values, self.pulses)
+            ),
             plateau_duration=all(
                 dts[hold] >= self.initialization["dt_min"] - 1e-6
                 for _, hold, _ in self.pulses
@@ -346,6 +431,15 @@ class ContinuousStepClimb:
                 <= optimizer.MAX_VERTICAL_ACCELERATION / fpm + 0.001
             ),
         )
+        targets = (
+            self.options.sequences[0] if isinstance(self.options, LevelSearch) else ()
+        )
+        if targets:
+            checks["flight_levels"] = all(
+                abs(float(sol.value(self.transcription.X[k][2])) / ft - target) < 1
+                for block, target in zip(self.levels, targets, strict=True)
+                for k in (*block, block[-1] + 1)
+            )
         if not all(checks.values()):
             optimizer._last_solution = RejectedPhysicalSolution(
                 sol, "Step_Climb_Profile_Failed"
@@ -356,6 +450,7 @@ class ContinuousStepClimb:
         optimizer.step_climb_diagnostics = dict(
             success=optimizer.success,
             method="continuous",
+            levels_ft=targets,
             capacity=len(self.pulses),
             step_count=int(np.count_nonzero(values > 0.01)),
             amplitudes_fpm=values.tolist(),
@@ -374,7 +469,7 @@ class ContinuousStepClimb:
             solves=validation.get("solves", 1),
             search_seconds=perf_counter() - started,
             limitation=(
-                "Finite pulse basis; inactive slots retain mesh/time allocation. "
+                "Finite cruise mesh and local solutions. "
                 "No global step-count guarantee."
             ),
         )

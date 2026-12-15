@@ -1,8 +1,28 @@
 # Continuous pulse step climb
 
-The current isolated prototype uses one NLP call with optional nonnegative cruise
-pulses. The user removed the 500-fpm cruise requirement and the second solve.
-Public API integration has not been implemented.
+The current API compares separate fixed-count optimizations, including
+level cruise. Active steps have a sustained minimum of 500 ft/min. Entry
+and exit ramps connect the sustained rate to zero. See the [usage
+guide](../../README.md#estimate-the-number-of-climbs-from-a-reference-flight).
+
+## Flight-level selection
+
+The two-stage API fits a non-descending reference with variable time
+intervals. It tests up to two nearby sequences of eligible flight levels
+for each feasible count, plus a level option near cruise entry. The solver pins the first
+node of each plateau to its target. Zero vertical speed at the plateau
+nodes keeps its altitude constant, and a separate check verifies every
+plateau node within one foot. A sequence that exceeds mesh capacity is
+skipped as a whole. Rounding the output after solving would break the
+connection between altitude gain, timing, performance and fuel.
+
+The single-stage API retains continuous plateau heights. Both APIs enforce
+the same minimum sustained rate and ramp acceleration bounds.
+
+## Historical one-pass prototype
+
+The following measurements describe the earlier prototype, which allowed
+sustained rates below 500 ft/min.
 
 Each pulse shares one amplitude across two consecutive control nodes, producing
 linear ramps and a constant-rate hold. Amplitudes range from zero to 1500 fpm,

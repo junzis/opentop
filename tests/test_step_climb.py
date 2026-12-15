@@ -24,6 +24,9 @@ from opentop._transcription import AircraftTranscription
         {"activation_rate_fpm": float("inf")},
         {"method": "legacy", "min_climb_rate_fpm": 500, "activation_rate_fpm": 1500},
         {"min_climb_rate_fpm": 1600},
+        {"max_climb_rate_fpm": 499},
+        {"min_climb_rate_fpm": 0},
+        {"method": "legacy", "min_climb_rate_fpm": 499},
         {"min_level_duration_s": 0},
         {"max_transition_duration_s": -1},
     ],
@@ -132,21 +135,40 @@ def test_step_climb_requires_builtin_fuel_objective(optimizer_class):
     os.environ.get("OPENTOP_RUN_STEP_CLIMB_INTEGRATION") != "1",
     reason="set OPENTOP_RUN_STEP_CLIMB_INTEGRATION=1 for the multi-minute search",
 )
-def test_long_cruise_discovers_sustained_climbs_between_level_dwells():
+def test_long_cruise_checks_active_climbs_even_when_level_wins(monkeypatch):
+    from opentop._continuous_step import ContinuousStepClimb
+
     optimizer = top.Cruise("A320", "EHAM", "LGAV", m0=70_000)
     optimizer.setup(nodes=30, max_iter=1500, ipopt_kwargs={"max_cpu_time": 45})
+    solve = ContinuousStepClimb.solve
+    verified = []
+
+    def check_candidate(self, opt, **kwargs):
+        frame = solve(self, opt, **kwargs)
+        if opt.success:
+            diag = opt.step_climb_diagnostics
+            assert diag["path_audit"]["success"]
+            controls = opt.U[1] / fpm
+            active = diag["activation"]
+            assert np.abs(controls[~active]).max() <= 0.01
+            if self.pulses:
+                assert diag["climb_seconds"] > 0
+                assert len(diag["level_durations_s"]) == len(self.pulses) + 1
+                assert min(diag["level_durations_s"]) >= 300 - 0.01
+                assert controls[active].min() >= 500 - 0.01
+            verified.append(len(self.pulses))
+        return frame
+
+    monkeypatch.setattr(ContinuousStepClimb, "solve", check_candidate)
     frame = cast(pd.DataFrame, optimizer.trajectory(step_climb=True))
     assert optimizer.success, optimizer.stats
+    assert 0 in verified and max(verified) > 0
     diagnostics = optimizer.step_climb_diagnostics
     assert diagnostics is not None
-    assert diagnostics["climb_seconds"] > 0
-    assert len(diagnostics["level_durations_s"]) >= 2
-    assert min(diagnostics["level_durations_s"]) >= 300 - 0.01
-    assert diagnostics["path_audit"]["success"]
-    controls = optimizer.U[1] / fpm
-    active = diagnostics["activation"] > 0.5
-    assert controls[active].min() > 0
-    assert np.abs(controls[~active]).max() <= 0.01
+    costs = [
+        c["fuel_kg"] for c in diagnostics["candidates"] if c["fuel_kg"] is not None
+    ]
+    assert optimizer.objective_value == pytest.approx(min(costs))
     assert optimizer.objective_value == pytest.approx(
         frame.mass.iloc[0] - frame.mass.iloc[-1], rel=1e-7
     )
@@ -336,3 +358,35 @@ def test_candidate_selection_restores_winner_and_reports_rejected_audit(
             assert candidate_stats[-1]["penalty"] > optimizer.step_climb_penalty
         assert optimizer.step_climb_stats[-1]["candidate"] == 1
         assert frame.vertical_rate.abs().max() < 0.01
+
+
+def test_candidate_search_preserves_cheapest_valid_profile():
+    from types import SimpleNamespace
+
+    from opentop._continuous_step import compare_step_counts
+
+    @compare_step_counts
+    def trial(opt, *, step_climb):
+        count = step_climb.max_steps
+        opt.objective_value = [100, 90, 95, 80][count]
+        opt.success = count != 3
+        opt.stats = {"return_status": "ok" if opt.success else "failed"}
+        opt.step_climb_diagnostics = dict(capacity=count, solves=1, step_count=count)
+        opt.control = [500] * count
+        return count
+
+    opt = SimpleNamespace()
+    assert trial(opt, step_climb=True) == 1
+    assert opt.control == [500]
+    assert opt.objective_value == 90
+    diag = opt.step_climb_diagnostics
+    assert diag["capacity"] == 3 and diag["step_count"] == 1
+    assert [c["fuel_kg"] for c in diag["candidates"]] == [None, 95, 90, 100]
+
+
+def test_short_ramp_cannot_reach_minimum_rate():
+    from opentop._continuous_step import select_capacity
+
+    options = top.StepClimbOptions(max_transition_duration_s=99)
+    count, _ = select_capacity(0, 20, 3600, options=options, dt_min=30, dt_max=900)
+    assert count == 0

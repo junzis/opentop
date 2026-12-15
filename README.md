@@ -183,34 +183,37 @@ if not result.success:
 flight = result.df
 ```
 
-The [step-climb notebook](examples/step_climb.ipynb) compares altitude and
-vertical rate with step climbs enabled and disabled for both a full flight
-and a cruise-only flight. It reports the runtime of each optimization.
+The [step-climb notebook](examples/step_climb.ipynb) follows a Boeing 787-9
+from Amsterdam to Los Angeles during cruise. It plots the continuous reference
+alongside the selected flight levels and compares fuel use by climb count.
 
-The optimizer chooses pulse rates, interval durations, and continuous altitudes
-in one smooth NLP. Rates range from zero to 1,500 ft/min: there is no mandatory
-500 ft/min rate, minimum step height, or climb penalty. Zero amplitude removes
-a pulse. The mesh and initialization choose a basis of up to three optional
-pulses by default. This is not a global search over every step count or node allocation.
-Inactive slots still reserve ramp and dwell intervals. Flight levels are not
-rounded to ATC allocations. Initial climb and final descent keep their original
-phase constraints.
+An active step must sustain at least **500 ft/min**. The default upper
+limit is 1,500 ft/min. Entry and exit ramps pass through lower rates as
+the aircraft leaves and returns to level flight. The optimizer varies the
+timing, duration and sustained rate. Altitudes remain continuous.
 
-`StepClimbOptions` controls the maximum rate, maximum number of slots (subject
-to available cruise intervals and time), level dwell (default 300 s), and ramp duration
-(default at most 300 s). Acceleration remains limited to 5 ft/min/s. If no pulse
-fits, the basis is level-only. Continuous steps require variable timesteps;
-explicit `variable_timestep=False` raises an error. Default interval bounds adapt
+OpenTOP compares level cruise with separate fuel optimizations for each
+available positive climb count, up to three by default. It returns the
+lowest-fuel successful candidate. Each candidate has its own mesh and
+physical checks. More candidate counts can take longer. These local solves
+do not establish a global optimum.
+
+Use `StepClimbOptions` to raise the sustained minimum, change the maximum
+rate, or limit the climb count. The default minimum level duration is 300 s
+and each ramp lasts at most 300 s. With a vertical acceleration limit of
+5 ft/min/s, reaching 500 ft/min takes at least 100 s. If no climb fits,
+the optimizer uses level cruise. Continuous steps require variable timesteps.
+Passing `variable_timestep=False` raises an error. Default interval bounds adapt
 to route length and mesh density: `dt_min=min(30, 0.25*nominal_duration/nodes)`
 with a small positive floor, and `dt_max=max(900, 2*nominal_duration/nodes)`.
 Explicit user bounds are retained. These are initialization heuristics, not
 prescribed switching times.
 
 `objective_value` reports physical fuel; `step_climb_penalty` is zero for the
-continuous method. `step_climb_stats` records solve attempts, and
-`step_climb_diagnostics` reports amplitudes, level/ramp durations, shape checks,
-physical audits, and total solve count. `opt.stats` retains the final solve's
-iteration count; validation diagnostics separately aggregate all attempts.
+continuous method. `step_climb_stats` records the selected candidate’s
+attempts. `step_climb_diagnostics` reports its amplitudes, durations,
+shape checks and physical audit, along with the total solve count. When
+comparing counts, `candidates` lists the status and fuel for each count.
 
 ### Estimate the number of climbs from a reference flight
 
@@ -220,24 +223,47 @@ flight.setup(nodes=40)
 plan = opentop.optimize_step_climbs(flight, spacing_ft=2000)
 if plan.success:
     print(plan.gain_ft, plan.estimated_steps, plan.capacity, plan.active_steps)
-    print(plan.constrained.fuel)
+    print(plan.levels_ft, plan.constrained.fuel)
 ```
 
-This optional two-stage method first minimizes fuel without step constraints.
-It divides the altitude gain from top of climb to top of descent by the
-spacing and rounds to the nearest nonnegative integer (half up). For
-`Cruise`, the endpoints are cruise entry and exit. The reference trajectory
-initializes a second optimization with that many optional climbs. A zero
-estimate requests level cruise. Spacing sets the count estimate only. The
-solver still chooses continuous altitudes, rates and timing.
+Both stages use variable interval lengths with the same time bounds. The
+first solve minimizes fuel without descending in the allocated cruise
+intervals. The altitude change across these intervals gives an estimate of
+the climb count, rounded to the nearest whole number with halves up.
+On complete flights those interval boundaries can lie inside longer level
+segments. The endpoint altitudes guide the search and remain free in the
+reference solve.
 
-Each climb needs three intervals plus level flight between climbs and at
-both ends. With M cruise intervals at most floor((M − 1) / 4) climbs fit.
-Time bounds can reduce the capacity further. A zero rate leaves a slot unused.
-The estimate is a heuristic and does not search neighboring counts.
-A failed reference leaves `plan.constrained` unset. Check `plan.success`
-before using the final result. Both stages use the same supplied flight
-constraints. A supplied initial guess applies to the reference only.
+The second stage compares level cruise and counts through one more than
+the estimate, subject to altitude, mesh and timing limits. Even a flat
+reference can lead to a climb. For each count OpenTOP ranks sequences of
+consecutive eligible levels by the sum of squared differences from the
+reference entry and exit heights. It optimizes the two closest sequences
+(or one if only one fits). It also includes level flight at the highest
+eligible altitude at or below cruise entry, if available. This gives
+heavier aircraft a lower baseline. Each level is imposed directly in the solver.
+Timing, rates and speed remain free within their bounds. The lowest-fuel
+successful profile wins. This limited search can miss a better sequence.
+
+- With the default `spacing_ft=2000`, initial true course from 0 to below
+  180 degrees selects odd thousands of feet, otherwise even, through FL410.
+  For example, an eastbound flight might use FL350, FL370 and FL390.
+- With `spacing_ft=1000`, the solver considers every thousand feet through
+  FL410. It caps the default minimum interval at 20 seconds. At 500 ft/min,
+  two 100-second ramps and a 20-second hold yield exactly 1,000 ft.
+  A larger explicit `dt_min` can make that climb infeasible.
+- Above FL410 both modes use FL450, FL490, ... eastbound and FL430, FL470,
+  ... westbound. This simplified grid uses model altitude in feet and does
+  not account for local procedures, changes of course or ATC clearance.
+
+`plan.levels_ft` gives the selected sequence in feet. `estimated_steps`
+is the rounded estimate, `capacity` the largest count tested and
+`active_steps` the selected count. Each entry in
+`flight.step_climb_diagnostics["candidates"]` includes the levels, status
+and fuel when successful. A failed reference leaves `plan.constrained`
+unset. Check `plan.success` before using the result. A supplied initial
+guess applies to the reference only. For continuously selectable altitudes,
+use the single-stage `trajectory(step_climb=True)` method above.
 
 The previous sparse-ascent candidate search remains available explicitly:
 
