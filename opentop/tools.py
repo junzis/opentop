@@ -68,6 +68,9 @@ class PolyWind:
 
     Works with both numeric inputs (returns float) and CasADi symbolic inputs
     (SX/MX — returns a symbolic expression usable inside an NLP).
+    Add time_offset_s to elapsed flight seconds when evaluating the fit.
+    grid_north_rad is the clockwise bearing of north from the projected +y
+    axis. A nonzero value returns wind components in the rotated axes.
     """
 
     def __init__(
@@ -79,8 +82,13 @@ class PolyWind:
         lat2: float,
         lon2: float,
         margin: float = 5,
+        *,
+        time_offset_s: float = 0.0,
+        grid_north_rad: float = 0.0,
     ) -> None:
         self.wind = windfield
+        self.margin = margin
+        self._time_offset_s = time_offset_s
         self.proj = proj
 
         df = (
@@ -101,6 +109,13 @@ class PolyWind:
         self._coef: np.ndarray = np.asarray(ridge.coef_)  # shape (2, n_features)
         self._intercept: np.ndarray = np.asarray(ridge.intercept_)  # shape (2,)
 
+        # Rotate both components into the projected solver axes together.
+        if grid_north_rad:
+            c, s = np.cos(grid_north_rad), np.sin(grid_north_rad)
+            rotation = np.array([[c, s], [-s, c]])
+            self._coef = rotation @ self._coef
+            self._intercept = rotation @ self._intercept
+
     def _feature_vec(
         self,
         x: float | Symbolic,
@@ -113,7 +128,9 @@ class PolyWind:
         Numeric inputs return an array; CasADi inputs return expressions and
         numeric constants in a list.
         """
-        if isinstance(x, (ca.SX, ca.MX, ca.DM)):
+        if self._time_offset_s:
+            ts = ts + self._time_offset_s
+        if any(isinstance(v, (ca.SX, ca.MX, ca.DM)) for v in (x, y, h, ts)):
             powers = self._poly.powers_  # (n_features, 4)
             feats = []
             for row in powers:

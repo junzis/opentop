@@ -216,8 +216,21 @@ continuous trajectory optimization are distinct stages.
 `MultiAircraft` combines `FlightSpec` entries with `Cruise` or `Descent`
 optimizers in a joint separation-constrained solve. It does not accept
 `CompleteFlight` or `Climb`. Each spec carries an already configured optimizer,
-so a fuel override is configured on that optimizer. Fleet wind, variable
-timesteps and time-dependent grid objectives are currently unsupported.
+so a fuel override is configured on that optimizer.
+
+Call `enable_wind(windfield)` on each optimizer that needs wind. The fleet refits
+the polynomial in the common projection and rotates its horizontal components
+using projected north at the route midpoint. Returned `wu` and `wv` are in
+those solver axes (m/s). Wind `ts` is in seconds from flight start by default.
+For a shared forecast, set `FlightSpec.wind_time_origin_s` to the fleet time
+of forecast second zero. Wind is evaluated at
+`start_time + ts - wind_time_origin_s` in the dynamics and output.
+
+Set `options={"variable_timestep": True}` to optimize each interval length.
+Optional `dt_min` and `dt_max` bound each interval in seconds. Encounters
+are located on the seeded mesh, then verified on the solved mesh using each
+aircraft's collocation polynomial. Fleet time-dependent grid objectives
+remain unsupported.
 `common_altitude=True` requires fixed-altitude cruises;
 `minimum_arrival_gap_s` is for descents. Check both solver and separation results
 in `MultiAircraftResult`. Large-scale decomposition remains a

@@ -26,6 +26,7 @@ from ._separation import (
 from ._transcription import AircraftTranscription
 from .cruise import Cruise
 from .descent import Descent
+from .tools import PolyWind
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,8 @@ class FlightSpec:
 
     ``options`` apply to both the independent warm start and joint solve.
     ``joint_options`` override them only while building the shared NLP.
+    Wind timestamps default to seconds from flight start. Set ``wind_time_origin_s``
+    to the fleet time corresponding to zero in a shared weather table.
     """
 
     id: str
@@ -44,6 +47,7 @@ class FlightSpec:
     initial_guess: pd.DataFrame | None = None
     options: Mapping[str, Any] = field(default_factory=dict)
     joint_options: Mapping[str, Any] = field(default_factory=dict)
+    wind_time_origin_s: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -54,6 +58,10 @@ class FlightSpec:
             )
         if not isfinite(self.start_time):
             raise ValueError("start_time must be finite")
+        if self.wind_time_origin_s is not None and not isfinite(
+            self.wind_time_origin_s
+        ):
+            raise ValueError("wind_time_origin_s must be finite")
         if not isfinite(self.weight) or self.weight <= 0:
             raise ValueError("weight must be finite and positive")
         object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
@@ -112,15 +120,47 @@ def _common_projection_center(flights: tuple[FlightSpec, ...]) -> tuple[float, f
 @contextmanager
 def _fleet_projection(flights: tuple[FlightSpec, ...], center: tuple[float, float]):
     previous = []
-    for flight in flights:
-        optimizer = flight.optimizer
-        previous.append((optimizer, optimizer._projection_center))
-        optimizer._projection_center = center
     try:
+        for flight in flights:
+            optimizer = flight.optimizer
+            wind = optimizer.wind
+            previous.append((optimizer, optimizer._projection_center, wind))
+            optimizer._projection_center = center
+            if wind is not None:
+                # The single-flight axes point north at the route midpoint.
+                # Express that same wind vector in the common grid there.
+                lat = (optimizer.lat1 + optimizer.lat2) / 2
+                lon = (optimizer.lon1 + optimizer.lon2) / 2
+                xs, ys = optimizer.proj(lon, np.clip([lat - 1e-4, lat + 1e-4], -90, 90))
+                north = atan2(xs[1] - xs[0], ys[1] - ys[0])
+                offset = (
+                    flight.start_time - flight.wind_time_origin_s
+                    if flight.wind_time_origin_s is not None
+                    else 0.0
+                )
+                optimizer.wind = PolyWind(
+                    wind.wind,
+                    optimizer.proj,
+                    optimizer.lat1,
+                    optimizer.lon1,
+                    optimizer.lat2,
+                    optimizer.lon2,
+                    wind.margin,
+                    time_offset_s=offset,
+                    grid_north_rad=north,
+                )
         yield
     finally:
-        for optimizer, value in previous:
-            optimizer._projection_center = value
+        for optimizer, old_center, wind in reversed(previous):
+            optimizer._projection_center = old_center
+            optimizer.wind = wind
+
+
+def _locate_interval(times: np.ndarray, time_s: float) -> tuple[int, float]:
+    """Locate a time on a mesh, using the last interval at its endpoint."""
+    k = min(max(int(times.searchsorted(time_s, side="right")) - 1, 0), len(times) - 2)
+    tau = (time_s - times[k]) / (times[k + 1] - times[k])
+    return k, float(np.clip(tau, 0.0, 1.0))
 
 
 def _canonical_route_sign(trajectory: pd.DataFrame, proj: Any) -> float:
@@ -156,6 +196,13 @@ class MultiAircraft:
         ids = [flight.id for flight in self.flights]
         if len(ids) != len(set(ids)):
             raise ValueError("flight ids must be unique")
+        wind_optimizers = [
+            id(f.optimizer) for f in self.flights if f.optimizer.wind is not None
+        ]
+        if len(set(wind_optimizers)) != len(wind_optimizers):
+            raise ValueError(
+                "each wind-enabled flight requires a separate optimizer instance"
+            )
         self.separation = separation or SeparationConfig()
         self.enforce_separation = bool(enforce_separation)
         self.debug = debug
@@ -181,10 +228,9 @@ class MultiAircraft:
                     raise ValueError(
                         "common_altitude requires fix_cruise_altitude() on every flight"
                     )
-            if optimizer.wind is not None:
+            if optimizer.wind is not None and type(optimizer.wind) is not PolyWind:
                 raise NotImplementedError(
-                    "MultiAircraft does not yet support projection-dependent "
-                    "wind models"
+                    "MultiAircraft requires wind configured with enable_wind()"
                 )
             if self.minimum_arrival_gap_s is not None and not isinstance(
                 optimizer, Descent
@@ -195,10 +241,6 @@ class MultiAircraft:
             options = dict(flight.options)
             if "initial_guess" in options:
                 raise ValueError("set initial_guess on FlightSpec, not in options")
-            if options.get("variable_timestep", False):
-                raise NotImplementedError(
-                    "MultiAircraft currently requires uniform timesteps"
-                )
             if options.get("interpolant") is not None and options.get(
                 "time_dependent", False
             ):
@@ -281,11 +323,8 @@ class MultiAircraft:
         trajectories = {}
         for index, flight in enumerate(self.flights):
             options = dict(flight.options)
-            # Fleet-time interpolation currently assumes equal interval
-            # durations. Waypoint-constrained warm starts must use that same
-            # uniform grid even though phase optimizers normally enable
-            # variable timesteps automatically when waypoints are present.
-            options["variable_timestep"] = False
+            # Preserve the fleet's uniform default, including waypoint flights.
+            options.setdefault("variable_timestep", False)
             if isinstance(flight.optimizer, Cruise):
                 df = flight.optimizer.trajectory(
                     objective=flight.objective,
@@ -447,7 +486,7 @@ class MultiAircraft:
         for index, flight in enumerate(self.flights):
             options = dict(flight.options)
             options.update(flight.joint_options)
-            options.pop("variable_timestep", None)
+            options.setdefault("variable_timestep", False)
             options.pop("remove_cruise", None)
             options.setdefault(
                 "route_margin_m", max(50_000.0, 4 * self.separation.horizontal_m)
@@ -457,7 +496,6 @@ class MultiAircraft:
                 opti,
                 flight.objective,
                 initial_guess=references[index],
-                variable_timestep=False,
                 name_prefix=f"aircraft_{index}_{flight.id}_r{refinement}",
                 minimize=False,
                 **options,
@@ -476,7 +514,7 @@ class MultiAircraft:
             total_raw = total_raw + flight.weight * transcription.objective_raw
 
         separation_constraints = self._add_separation_constraints(
-            opti, transcriptions, references, pair_times
+            opti, transcriptions, pair_times
         )
         if self.minimum_arrival_gap_s is not None:
             for index in range(len(self.flights) - 1):
@@ -507,43 +545,52 @@ class MultiAircraft:
         self,
         opti: ca.Opti,
         transcriptions: dict[int, AircraftTranscription],
-        references: dict[int, pd.DataFrame],
         pair_times: dict[tuple[int, int], set[float]],
     ) -> int:
+        # Read the mesh actually seeded in the NLP. Joint-only duration bounds
+        # can clip intervals from the independent solution or arrival-spacing guess.
+        meshes = {}
+        initial = opti.initial() if pair_times else []
+        for index in {index for pair in pair_times for index in pair}:
+            tr = transcriptions[index]
+            dts = opti.debug.value(ca.vertcat(*tr.interval_dts), initial)
+            meshes[index] = np.append(0.0, np.cumsum(dts))
         count = 0
         for (i, j), times in pair_times.items():
             first = transcriptions[i]
             second = transcriptions[j]
-            reference_i = references[i]
-            reference_j = references[j]
-            duration_i = float(reference_i.ts.iloc[-1] - reference_i.ts.iloc[0])
-            duration_j = float(reference_j.ts.iloc[-1] - reference_j.ts.iloc[0])
-            if duration_i <= 0 or duration_j <= 0:
+            start_time_i = self.flights[i].start_time
+            start_time_j = self.flights[j].start_time
+            overlap_start = max(start_time_i, start_time_j)
+            overlap_end = min(
+                start_time_i + meshes[i][-1], start_time_j + meshes[j][-1]
+            )
+            if overlap_end <= overlap_start:
                 continue
-            for absolute_time in sorted(times):
-                progress_i = (
-                    (absolute_time - self.flights[i].start_time) / duration_i
-                ) * first.optimizer.nodes
-                progress_j = (
-                    (absolute_time - self.flights[j].start_time) / duration_j
-                ) * second.optimizer.nodes
-                interval_i = min(
-                    max(int(np.floor(progress_i)), 0), first.optimizer.nodes - 1
+            # Retiming a seed can move the endpoint of its encounter window.
+            # Keep the boundary sample when projecting onto the new overlap.
+            sample_times = {min(max(t, overlap_start), overlap_end) for t in times}
+            for absolute_time in sorted(sample_times):
+                local_i = absolute_time - start_time_i
+                local_j = absolute_time - start_time_j
+                interval_i, tau_i = _locate_interval(meshes[i], local_i)
+                interval_j, _ = _locate_interval(meshes[j], local_j)
+                dt_i = first.interval_dts[interval_i]
+                dt_j = second.interval_dts[interval_j]
+                # Uniform meshes need only the free duration. On an adaptive
+                # mesh the time state supplies the start of this interval.
+                start_i = (
+                    first.X[interval_i][4]
+                    if first.objective_kwargs.get("variable_timestep")
+                    else interval_i * dt_i
                 )
-                interval_j = min(
-                    max(int(np.floor(progress_j)), 0), second.optimizer.nodes - 1
+                start_j = (
+                    second.X[interval_j][4]
+                    if second.objective_kwargs.get("variable_timestep")
+                    else interval_j * dt_j
                 )
-                # Anchor the physical encounter time to aircraft i. This keeps
-                # the expression compact while allowing aircraft j's free
-                # duration to shift its progress through the encounter.
-                tau_i = min(max(progress_i - interval_i, 0.0), 1.0)
-                symbolic_time = (
-                    self.flights[i].start_time
-                    + (interval_i + tau_i) * first.ts_final / first.optimizer.nodes
-                )
-                tau_j = (symbolic_time - self.flights[j].start_time) / (
-                    second.ts_final / second.optimizer.nodes
-                ) - interval_j
+                symbolic_time = start_time_i + start_i + tau_i * dt_i
+                tau_j = (symbolic_time - start_time_j - start_j) / dt_j
                 opti.subject_to(opti.bounded(0.0, tau_j, 1.0))  # type: ignore[arg-type]
                 state_i = interpolate_collocation_state(
                     first.X[interval_i], first.Xc[interval_i], tau_i
@@ -630,10 +677,6 @@ class MultiAircraft:
                 n_dim=options.get("n_dim"),
                 time_dependent=options.get("time_dependent", False),
             )
-            if isinstance(flight.optimizer, Descent) and options.get(
-                "remove_cruise", False
-            ):
-                df = df.query("vertical_rate < -100")
             df = df.assign(absolute_ts=flight.start_time + df.ts)
             trajectories[flight.id] = df
             objective = float(solution.value(transcription.objective_raw))
@@ -653,11 +696,7 @@ class MultiAircraft:
         }
 
     def _state_at(self, numeric: dict[str, Any], relative_time: float) -> np.ndarray:
-        duration = numeric["duration"]
-        nodes = numeric["X"].shape[1] - 1
-        progress = min(max(relative_time / duration * nodes, 0.0), float(nodes))
-        interval = min(int(np.floor(progress)), nodes - 1)
-        tau = min(max(progress - interval, 0.0), 1.0)
+        interval, tau = _locate_interval(numeric["X"][4], relative_time)
         return numeric_collocation_state(
             numeric["X"][:, interval], numeric["Xc"][interval], tau
         )
@@ -756,8 +795,16 @@ class MultiAircraft:
         status = str(stats.get("return_status", ""))
         if solver_success and not separation_success:
             status = "Separation_Verification_Failed"
+        trajectories = extracted["trajectories"].copy()
+        for flight in self.flights:
+            if isinstance(flight.optimizer, Descent) and flight.joint_options.get(
+                "remove_cruise", flight.options.get("remove_cruise", False)
+            ):
+                trajectories[flight.id] = trajectories[flight.id].query(
+                    "vertical_rate < -100"
+                )
         return MultiAircraftResult(
-            trajectories=extracted["trajectories"],
+            trajectories=trajectories,
             success=solver_success and separation_success,
             solver_success=solver_success,
             separation_success=separation_success,

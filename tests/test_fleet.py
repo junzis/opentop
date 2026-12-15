@@ -1,6 +1,7 @@
 from collections.abc import MutableMapping
 from typing import Any, cast
 
+import casadi as ca
 import openap
 import pytest
 
@@ -213,7 +214,99 @@ def test_crossing_aircraft_can_avoid_conflict_at_one_common_altitude():
     )
 
 
-def test_two_descent_arrivals_are_sequenced_and_separated():
+def _changing_windfield():
+    return pd.DataFrame(
+        [
+            (lon, lat, h, t, 3.0 + 0.001 * t, -1.0)
+            for lon in (3.0, 4.5, 6.0)
+            for lat in (51.0, 52.5, 54.0)
+            for h in (0.0, 3500.0, 7000.0)
+            for t in (0.0, 1000.0, 2500.0)
+        ],
+        columns=["longitude", "latitude", "h", "ts", "u", "v"],
+    )
+
+
+@pytest.mark.parametrize(("origin", "weather_second"), [(None, 90), (50, 340)])
+def test_fleet_wind_clock_orientation_and_cleanup(origin, weather_second):
+    from opentop.fleet import _fleet_projection
+
+    optimizer = _small_cruise((52.0, 4.0), (53.0, 5.0))
+    optimizer.enable_wind(_changing_windfield())
+    original = optimizer.wind
+    flight = top.FlightSpec("AC", optimizer, start_time=300, wind_time_origin_s=origin)
+    with pytest.raises(RuntimeError, match="solve failed"):
+        with _fleet_projection((flight,), (52.0, 12.0)):
+            x, y = optimizer.proj(4.5, 52.5)
+            xn, yn = optimizer.proj(4.5, 52.501)
+            north = np.array([xn - x, yn - y])
+            north /= np.linalg.norm(north)
+            east = np.array([north[1], -north[0]])
+            u = optimizer.wind.calc_u(x, y, 3500, 90)
+            v = optimizer.wind.calc_v(x, y, 3500, 90)
+            np.testing.assert_allclose(
+                [u, v], (3 + 0.001 * weather_second) * east - north, atol=1e-4
+            )
+            t = ca.MX.sym("t")
+            wind_at = ca.Function(
+                "wind_at", [t], [optimizer.wind.calc_u(x, y, 3500, t)]
+            )
+            assert float(wind_at(90)) == pytest.approx(u)
+            raise RuntimeError("solve failed")
+    assert optimizer.wind is original
+    assert optimizer._projection_center is None
+
+
+@pytest.mark.parametrize(
+    ("variable_second", "expected_tau"), [(True, 0.375), (False, 0.25)]
+)
+def test_encounter_uses_the_bounded_joint_mesh(variable_second, expected_tau):
+    first, second = _small_cruise(nodes=4), _small_cruise(nodes=4)
+    bounds = {"dt_min": 40.0, "dt_max": 80.0}
+    multi = top.MultiAircraft(
+        [
+            top.FlightSpec(
+                "AC1", first, joint_options={**bounds, "variable_timestep": True}
+            ),
+            top.FlightSpec(
+                "AC2",
+                second,
+                start_time=20.0,
+                joint_options={**bounds, "variable_timestep": variable_second},
+            ),
+        ]
+    )
+    refs = {
+        0: _straight_initial_guess(first).assign(ts=[0.0, 20.0, 90.0, 150.0, 240.0]),
+        1: _straight_initial_guess(second).assign(ts=[0.0, 100.0, 140.0, 170.0, 240.0]),
+    }
+    # Absolute second 155 is second 135 for AC2. Its bounded variable mesh
+    # brackets that time at [120,160], and its uniform mesh at [120,180].
+    opti, _, _, _, count = multi._build_problem(refs, {(0, 1): {155.0}}, (52.0, 5.0), 0)
+    assert count == 1
+    assert opti.debug.value(opti.g[-2], opti.initial()) == pytest.approx(expected_tau)
+
+
+def test_separation_verifier_interpolates_on_solved_node_times():
+    from opentop._separation import collocation_roots
+
+    times = np.array([0.0, 12.0, 81.0, 100.0])
+    states = np.zeros((5, len(times)))
+    states[0] = 2 * times
+    states[4] = times
+    roots = collocation_roots(3)[1:, None]
+    collocation = [
+        (1 - roots) * left + roots * right
+        for left, right in zip(states.T[:-1], states.T[1:])
+    ]
+    multi = top.MultiAircraft([top.FlightSpec("AC", _small_cruise())])
+    for t in (0.0, 12.0, 52.0, 81.0, 92.0, 100.0):
+        x = multi._state_at({"X": states, "Xc": collocation}, t)
+        np.testing.assert_allclose(x[[0, 4]], [2 * t, t], atol=1e-12)
+
+
+@pytest.mark.parametrize("wind_and_variable_steps", [False, True])
+def test_two_descent_arrivals_are_sequenced_and_separated(wind_and_variable_steps):
     runway = (52.360258, 4.711725)
     approach_waypoints: tuple[tuple[float, float], ...] = tuple(
         (float(point[0]), float(point[1]))
@@ -234,6 +327,8 @@ def test_two_descent_arrivals_are_sequenced_and_separated():
             0.82,
         )
         optimizer.setup(nodes=10, max_iter=3_000)
+        if wind_and_variable_steps:
+            optimizer.enable_wind(_changing_windfield())
         descent_entry = pd.DataFrame(
             {
                 "mass": [optimizer.mass_init],
@@ -247,6 +342,7 @@ def test_two_descent_arrivals_are_sequenced_and_separated():
                 optimizer,
                 start_time=start_time,
                 objective="ci:30",
+                wind_time_origin_s=0.0,
                 options={
                     "df_cruise": descent_entry,
                     "alt_start": 20_000.0,
@@ -257,7 +353,9 @@ def test_two_descent_arrivals_are_sequenced_and_separated():
                     "waypoint_node_indices": [6, 8],
                     "waypoint_tolerance_m": 500.0,
                     "route_heading_tolerance_deg": 15.0,
-                    "variable_timestep": False,
+                    "variable_timestep": wind_and_variable_steps,
+                    "dt_min": 30.0,
+                    "dt_max": 240.0,
                 },
             )
         )
@@ -275,6 +373,15 @@ def test_two_descent_arrivals_are_sequenced_and_separated():
     assert first.ts.iloc[-1] <= 2_400.0 + 1e-3
     assert second.ts.iloc[-1] <= 2_400.0 + 1e-3
     assert second.absolute_ts.iloc[-1] - first.absolute_ts.iloc[-1] >= (gap_s - 1e-3)
+    if wind_and_variable_steps:
+        assert result.separation_constraints > 0
+        for trajectory in (first, second):
+            assert np.ptp(np.diff(trajectory.ts)) > 1
+            np.testing.assert_allclose(
+                np.hypot(trajectory.wu, trajectory.wv),
+                np.hypot(3 + 0.001 * trajectory.absolute_ts, -1),
+                atol=0.01,
+            )
     for trajectory in (first, second):
         for node_index, waypoint in zip((6, 8), approach_waypoints):
             assert (

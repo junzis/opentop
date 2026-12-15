@@ -31,7 +31,7 @@ def build_guess(times):
 
 def test_warm_start_controls_and_bounded_interval_times():
     opt, guess = build_guess([0, 10, 80, 160, 300])
-    _, controls = opt._build_opti(
+    states, controls = opt._build_opti(
         "fuel", 7200, initial_guess=guess, variable_timestep=True, dt_min=20, dt_max=100
     )
     problem = opt._opti
@@ -42,6 +42,7 @@ def test_warm_start_controls_and_bounded_interval_times():
     np.testing.assert_allclose(
         [evaluate(dt) for dt in opt._interval_dts], [20, 70, 80, 100]
     )
+    np.testing.assert_allclose([evaluate(x[4]) for x in states], [0, 20, 90, 170, 270])
     assert evaluate(opt.ts_final) == pytest.approx(270)
     expected_heading = np.deg2rad(guess.heading)
     psi = opt.u_guess[2]
