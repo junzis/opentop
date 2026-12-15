@@ -139,6 +139,7 @@ def test_thousand_foot_step_at_minimum_rate():
     )
     assert result.success
     diag = opt.step_climb_diagnostics
+    assert diag is not None
     assert diag["path_audit"]["success"] and diag["profile_checks"]["flight_levels"]
     assert diag["amplitudes_fpm"] == pytest.approx([500], abs=0.01)
     assert result.df.altitude.iloc[[0, -1]].tolist() == [38000, 39000]

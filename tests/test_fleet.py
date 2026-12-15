@@ -223,7 +223,7 @@ def _changing_windfield():
             for h in (0.0, 3500.0, 7000.0)
             for t in (0.0, 1000.0, 2500.0)
         ],
-        columns=["longitude", "latitude", "h", "ts", "u", "v"],
+        columns=pd.Index(["longitude", "latitude", "h", "ts", "u", "v"]),
     )
 
 
@@ -242,15 +242,18 @@ def test_fleet_wind_clock_orientation_and_cleanup(origin, weather_second):
             north = np.array([xn - x, yn - y])
             north /= np.linalg.norm(north)
             east = np.array([north[1], -north[0]])
-            u = optimizer.wind.calc_u(x, y, 3500, 90)
-            v = optimizer.wind.calc_v(x, y, 3500, 90)
+            wind = optimizer.wind
+            assert wind is not None
+            u = wind.calc_u(x, y, 3500, 90)
+            v = wind.calc_v(x, y, 3500, 90)
+            assert isinstance(u, float) and isinstance(v, float)
             np.testing.assert_allclose(
                 [u, v], (3 + 0.001 * weather_second) * east - north, atol=1e-4
             )
             t = ca.MX.sym("t")
-            wind_at = ca.Function(
-                "wind_at", [t], [optimizer.wind.calc_u(x, y, 3500, t)]
-            )
+            symbolic_u = wind.calc_u(x, y, 3500, t)
+            assert isinstance(symbolic_u, ca.MX)
+            wind_at = ca.Function("wind_at", [t], [symbolic_u])
             assert float(wind_at(90)) == pytest.approx(u)
             raise RuntimeError("solve failed")
     assert optimizer.wind is original
