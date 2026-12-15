@@ -742,6 +742,17 @@ class Base:
                     )
                 self._opti.set_initial(self.ts_final, float(supplied_dts.sum()))
 
+        if variable_timestep:
+            dt_min, dt_max, interval_guess = self._variable_timestep_bounds(
+                ts_final_guess, dt_min=kwargs.get("dt_min"), dt_max=kwargs.get("dt_max")
+            )
+            if supplied_dts is not None:
+                supplied_dts = np.clip(supplied_dts, dt_min, dt_max)
+                # The time states and the free interval lengths must describe
+                # the same mesh, including after a warm start hits a bound.
+                state_guess[1:, 4] = state_guess[0, 4] + np.cumsum(supplied_dts)
+                self._opti.set_initial(self.ts_final, float(supplied_dts.sum()))
+
         # Initial state
         Xk = self._opti.variable(nstates)
         self._opti.subject_to(self._opti.bounded(self.x_0_lb, Xk, self.x_0_ub))  # type: ignore[arg-type]  # CasADi stubs wrong: bounded(lb, expr, ub) accepts lists
@@ -764,20 +775,14 @@ class Base:
                 control_guess[index] = np.clip(values[k], u_lb[index], u_ub[index])
             self._opti.set_initial(Uk, control_guess)
 
-        interval_duration_guess = 0.0
         for k in range(self.nodes):
             if variable_timestep:
                 interval_dt = self._opti.variable()
-                dt_min, dt_max, interval_guess = self._variable_timestep_bounds(
-                    ts_final_guess,
-                    dt_min=kwargs.get("dt_min"),
-                    dt_max=kwargs.get("dt_max"),
+                self._opti.subject_to(self._opti.bounded(dt_min, interval_dt, dt_max))  # type: ignore[arg-type]
+                self._opti.set_initial(
+                    interval_dt,
+                    interval_guess if supplied_dts is None else float(supplied_dts[k]),
                 )
-                self._opti.subject_to(self._opti.bounded(dt_min, interval_dt, dt_max))  # type: ignore[arg-type]  # CasADi stubs wrong
-                if supplied_dts is not None:
-                    interval_guess = float(np.clip(supplied_dts[k], dt_min, dt_max))
-                self._opti.set_initial(interval_dt, interval_guess)
-                interval_duration_guess += interval_guess
                 self._interval_dts.append(interval_dt)
             else:
                 interval_dt = self.dt
@@ -830,8 +835,6 @@ class Base:
             self._opti.subject_to(Xk_end == Xk)
 
         if variable_timestep:
-            if supplied_dts is not None:
-                self._opti.set_initial(self.ts_final, interval_duration_guess)
             self._opti.subject_to(
                 ca.sum1(ca.vertcat(*self._interval_dts)) == self.ts_final
             )

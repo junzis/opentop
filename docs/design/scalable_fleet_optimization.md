@@ -151,6 +151,11 @@ techniques:
 - dense post-solve separation verification;
 - selective constraint refinement for detected violations.
 
+For variable timesteps, locate encounters on the same node times and projected
+trajectories that initialize the joint problem. Two descents can meet the same
+landing slot with different intermediate node times. Check at initialization
+that each encounter falls within the assigned interval of both aircraft.
+
 The dense verifier must use a global absolute-time axis and must also check
 pairs assigned to neighboring windows. A solution is accepted only after this
 global verification succeeds.

@@ -167,7 +167,7 @@ Sharper bends or tighter tolerances may require more nodes via `opt.setup(nodes=
 Turn-rate limits remain active, so an infeasible recorded turn can prevent convergence.
 Check `opt.success` after solving. `follow_track` cannot be combined with
 `fix_track_angle`; fixed Mach, wind, and fleet optimization remain supported
-(subject to the existing fleet restrictions on wind and time-dependent grids).
+with the built-in polynomial wind model.
 
 ### Optimizer-selected step climbs
 
@@ -372,10 +372,25 @@ See the
 [coordinated-arrivals notebook](examples/multi_aircraft_arrivals.ipynb) for a
 three-aircraft runway-arrival example.
 
-The implementation supports uniform-timestep `Cruise` and `Descent`
-optimization, including ordered waypoint constraints. Wind, variable
-timesteps, time-dependent 4D grid objectives, and other phases are rejected
-explicitly until their fleet timing semantics are implemented.
+For wind-enabled arrivals, enable wind on each descent and request variable
+interval lengths in its flight options. With a shared forecast whose first
+timestamp is fleet time zero, one entry looks like this:
+
+```python
+descent = opentop.Descent("A320", "EHAM", "EDDF", m0=0.85)
+descent.enable_wind(windfield)
+flight = opentop.FlightSpec(
+    "AC2", descent, start_time=300, wind_time_origin_s=0,
+    options={"variable_timestep": True, "dt_min": 30, "dt_max": 210},
+)
+```
+
+At 90 seconds into this descent the wind model samples forecast second 390.
+If the weather table already gives seconds from that aircraft's top of descent,
+omit `wind_time_origin_s`. If a hold moves the flight start after the table
+was prepared, set the origin to the original top-of-descent time on the fleet
+clock. Uniform intervals remain the fleet default.
+Fleet time-dependent grid objectives remain unsupported.
 
 ### Wind integration
 
@@ -392,6 +407,14 @@ optimizer.enable_wind(windfield)
 flight = optimizer.trajectory(objective="fuel")
 opentop.vis.trajectory(flight, windfield=windfield, barb_steps=15)
 ```
+
+For a wind-enabled descent that struggles to converge, a previous successful
+descent on the same route can supply `initial_guess`. Keep all `nodes + 1` rows
+by setting `remove_cruise=False` when generating the guess. Include `mach`,
+`heading` (degrees), `vertical_rate` (ft/min), and increasing `ts` (seconds
+from descent start) along with the states. OpenTOP uses these columns to seed
+the controls and the variable interval lengths. Check `optimizer.success` and
+`optimizer.stats["return_status"]` before reusing a returned trajectory.
 
 OpenAP fuel optimization with the built-in wind model automatically expands the
 CasADi graph before solving. This reduces derivative-evaluation cost without

@@ -78,5 +78,6 @@ require appropriate exact-Hessian handling.
 `opentop replay` loads or fetches a flight, infers aircraft/endpoints, optionally
 retrieves ERA5 weather and constructs contrail costs, then saves observed and
 optimized trajectories. `enable_wind()` fits a `PolyWind` field for dynamics;
-it rejects neural fuel overrides. Fleet wind and time-dependent grid objectives
+it rejects neural fuel overrides. Fleet solves refit wind in the common projection
+and sample it on each flight's time grid. Fleet time-dependent grid objectives
 remain unsupported. The CLI does not currently expose neural fuel configuration.
